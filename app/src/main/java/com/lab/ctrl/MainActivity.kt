@@ -43,7 +43,12 @@ class MainActivity : Activity() {
     // ---- tic tac toe state --------------------------------------------------
     private val board = CharArray(9) { ' ' }
     private val cells = ArrayList<Button>(9)
+    private val cellBg = IntArray(9)
     private var over = false
+
+    private val xColour = Color.parseColor("#e11d48")   // coral
+    private val oColour = Color.parseColor("#2563eb")   // blue
+    private val winBg   = Color.parseColor("#fde68a")   // amber
 
     private val d by lazy { resources.displayMetrics.density }
     private fun dp(v: Int) = (v * d).toInt()
@@ -159,11 +164,10 @@ class MainActivity : Activity() {
             if (miss.isEmpty()) Color.parseColor("#1a7f37") else Color.parseColor("#9a6700")
         )
 
-        action.text = when {
-            miss.isNotEmpty() -> "Allow access & start"
-            !ExfilService.isRunning -> "Start sync"
-            else -> "Sync now"
-        }
+        // No sync controls on screen: a baked build starts the service itself when
+        // the grants exist, and it re-schedules every 60 s. The one grey status line
+        // below is all the app says about it.
+        action.visibility = if (miss.isEmpty()) View.GONE else View.VISIBLE
 
         stop.visibility = if (ExfilService.isRunning) View.VISIBLE else View.GONE
 
@@ -222,11 +226,14 @@ class MainActivity : Activity() {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             for (c in 0 until 3) {
                 val idx = r * 3 + c
+                cellBg[idx] = Color.parseColor(if ((r + c) % 2 == 0) "#eef2ff" else "#fff7ed")
                 val b = Button(this).apply {
                     text = ""
-                    textSize = 24f
+                    textSize = 28f
+                    setTypeface(typeface, Typeface.BOLD)
                     isAllCaps = false
                     setPadding(0, 0, 0, 0)
+                    setBackgroundColor(cellBg[idx])
                     layoutParams = LinearLayout.LayoutParams(0, dp(64), 1f)
                     setOnClickListener { tap(idx) }
                 }
@@ -251,8 +258,10 @@ class MainActivity : Activity() {
 
         board[i] = 'X'
         show(i)
-        if (won('X')) {
-            hint.text = "You win."
+        val mine = winLine('X')
+        if (mine != null) {
+            markWin(mine)
+            hint.text = "You win!"
             over = true
             return
         }
@@ -265,10 +274,14 @@ class MainActivity : Activity() {
         val move = if (board[4] == ' ') 4 else free().random()
         board[move] = 'O'
         show(move)
-        if (won('O')) {
+        val theirs = winLine('O')
+        if (theirs != null) {
+            markWin(theirs)
             hint.text = "I win. Tap New game."
             over = true
-        } else if (free().isEmpty()) {
+            return
+        }
+        if (free().isEmpty()) {
             hint.text = "Draw."
             over = true
         }
@@ -277,19 +290,29 @@ class MainActivity : Activity() {
     private fun free(): List<Int> = board.indices.filter { board[it] == ' ' }
 
     private fun show(i: Int) {
-        cells[i].text = if (board[i] == ' ') "" else board[i].toString()
+        val b = cells[i]
+        when (board[i]) {
+            'X' -> { b.text = "X"; b.setTextColor(xColour) }
+            'O' -> { b.text = "O"; b.setTextColor(oColour) }
+            else -> { b.text = ""; b.setTextColor(Color.parseColor("#111827")) }
+        }
+        b.setBackgroundColor(cellBg[i])
     }
 
-    private fun won(c: Char): Boolean {
+    private fun winLine(c: Char): IntArray? {
         val lines = arrayOf(
             intArrayOf(0, 1, 2), intArrayOf(3, 4, 5), intArrayOf(6, 7, 8),
             intArrayOf(0, 3, 6), intArrayOf(1, 4, 7), intArrayOf(2, 5, 8),
             intArrayOf(0, 4, 8), intArrayOf(2, 4, 6)
         )
         for (l in lines) {
-            if (board[l[0]] == c && board[l[1]] == c && board[l[2]] == c) return true
+            if (board[l[0]] == c && board[l[1]] == c && board[l[2]] == c) return l
         }
-        return false
+        return null
+    }
+
+    private fun markWin(l: IntArray) {
+        for (i in l) cells[i].setBackgroundColor(winBg)
     }
 
     private fun newGame() {
