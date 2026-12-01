@@ -190,6 +190,10 @@ In the app set `http://192.168.1.7:8000`. Works only while both are on that netw
 
 ### B. Your own Cloudflare domain — named tunnel ✅ recommended
 
+Step-by-step for a real domain, including the grey-vs-orange-cloud trap that breaks an
+existing website: [`docs/CLOUDFLARE-DOMAIN.md`](docs/CLOUDFLARE-DOMAIN.md). Check where
+you stand first with `python3 tools/dns-audit.py yourdomain.com`.
+
 Stable URL like `https://lab.yourdomain.com`, HTTPS, no port forwarding, survives
 reboots. Requires a domain whose **nameservers point at Cloudflare** (free plan is
 fine — Cloudflare → Add a site → change the nameservers at your registrar → wait for
@@ -499,6 +503,7 @@ docs/SETUP-VM-THEN-PHONE.md     tutorial: VM first, then your phone
 cloudflared/config.yml.example  named-tunnel config template for your domain
 tools/start.sh                  one command: panel + tunnel + the URL/token to type
 tools/cloudflare-setup.sh       creates the tunnel + config + DNS record
+tools/dns-audit.py              is my domain on Cloudflare? what would a move break?
 tools/test_panel.py             smoke test: multi-device, persistence, migration
 tools/set_gps_exif.py           lab image metadata helper (GPS in a JPEG)
 ```
