@@ -127,7 +127,7 @@ for a fresh side-load, not a broken file. Pick one:
 |---|---|
 | A dialog with **More details** | tap it, then **Install anyway** |
 | Only **OK** / **Got it**, no way through | Play Store → avatar → **Play Protect** → gear → turn off *Scan apps with Play Protect* → install → turn it back on |
-| You have `adb` | `adb install -r app-debug.apk` — no prompt at all |
+| You have `adb` | `./tools/install-apk.sh` — downloads and installs, no prompt at all |
 | Nothing works | turn on airplane mode, install, then turn it off |
 
 Afterwards Play Protect may offer to *remove* it on a later scan: choose **Ignore / Keep**.
