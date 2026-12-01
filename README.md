@@ -1,143 +1,259 @@
-# Android collection lab — build in the browser, run on Waydroid
+# Lab Sync — collection lab for **your own** phone
 
-Everything here targets a device **you own**. No Android Studio required.
+A self-hosted collector: your phone uploads its contacts, SMS, call log, photo
+thumbnails, installed apps and device facts to a panel **you** run. Built to study
+what a sideloaded app can take, with the OS-level controls left visible on purpose.
+
+**Scope, non-negotiable:** only a phone you own, only a panel you run. Installing
+this on anyone else's device is a criminal offence — India IT Act 2000 §66 / §66C /
+§66D, and equivalents everywhere. There is no "but it was a test" defence.
+
+---
+
+## What it collects
+
+| What | Source | Permission | Runtime dialog? |
+|---|---|---|---|
+| Contacts | `ContactsContract` | `READ_CONTACTS` | yes |
+| SMS inbox | `content://sms/inbox` | `READ_SMS` | yes |
+| Call log | `CallLog.Calls` | `READ_CALL_LOG` | yes |
+| Photos (20 newest, metadata + 480 px thumbnail) | `MediaStore.Images` | `READ_EXTERNAL_STORAGE` / `READ_MEDIA_IMAGES` | yes |
+| Installed apps | `PackageManager` | `QUERY_ALL_PACKAGES` | **no** |
+| Device facts (model, Android, Android ID, screen, battery, carrier, storage) | `Build`, `Settings` | none | **no** |
+
+Every 60 s, foreground service, `START_STICKY`, uploads only. Not collected: location,
+camera, microphone, keystrokes, clipboard, other apps' private data, files outside the
+media library. Nothing is decrypted, nothing is rooted.
+
+---
+
+## 1. Build the APK
+
+Push this repo to GitHub (private). **Actions → Build Lab APK** runs on every push
+(~4–6 min) and uploads `lab-apk.zip` with `app-debug.apk` inside.
+
+No Android Studio, no local SDK needed. `.github/workflows/build.yml` does it.
+
+---
+
+## 2. Run the panel
+
+```bash
+python3 panel.py --token pick-a-long-secret
+```
+
+It prints the URL and the token:
 
 ```
-android_lab/
-├── .github/workflows/build.yml   ← GitHub builds your APK automatically
-├── app/build.gradle
-├── app/src/main/AndroidManifest.xml
-├── app/src/main/java/com/lab/ctrl/MainActivity.kt    ← asks permissions, starts service
-├── app/src/main/java/com/lab/ctrl/ExfilService.kt    ← reads Contacts + SMS, POSTs to panel
-├── build.gradle
-├── docs/                        ← what the APK is, what it's worth, how photos would work
-│   ├── 01-what-your-apk-is.md
-│   ├── 02-what-attackers-do-with-it.md
-│   └── 03-adding-photos.md
-├── settings.gradle
-├── gradle.properties
-├── panel.py                      ← local dashboard at 127.0.0.1:8000
-└── tools/set_gps_exif.py         ← stdlib-only: inject GPS EXIF into a lab JPEG
+LAB PANEL      http://127.0.0.1:8000
+TOKEN          pick-a-long-secret
 ```
 
-## Read the analysis first
+Open <http://127.0.0.1:8000>, type the token when asked. It is stored in your browser.
 
-Three write-ups in `docs/` explain what this APK is and what it is worth to an attacker:
+The token is **required** — every request must carry `X-Lab-Token`. Without it the
+panel returns 401. (The old version had no auth at all; with a phone on a different
+network, an open panel is not an option.)
 
-| Document | What it covers |
+---
+
+## 3. Make the panel reachable from "a different network"
+
+Your phone is on mobile data; the panel is on your laptop behind NAT. Four options,
+easiest first.
+
+### A. Same Wi-Fi (no tunnel)
+
+```bash
+python3 panel.py --host 0.0.0.0 --token pick-a-long-secret
+hostname -I | awk '{print $1}'          # e.g. 192.168.1.7
+```
+
+In the app set `http://192.168.1.7:8000`. Works only while both are on that network.
+
+### B. Cloudflare quick tunnel — phone on mobile data ✅ recommended
+
+No account, no port forwarding, gives you HTTPS.
+
+```bash
+# one-time
+curl -L -o cloudflared \
+  https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+chmod +x cloudflared
+
+# terminal 1
+python3 panel.py --token pick-a-long-secret
+
+# terminal 2
+./cloudflared tunnel --url http://127.0.0.1:8000
+```
+
+It prints something like `https://funny-name-1234.trycloudflare.com`. Put **that**
+plus the token in the app. The URL changes every restart of `cloudflared`; the token
+does not.
+
+> Quick tunnels are public URLs — the token is the only thing stopping a stranger who
+> finds it. Use a long one, and stop the tunnel when you are done.
+
+### C. Tailscale — private, stable IP
+
+Install Tailscale on the laptop and the phone, log both into the same tailnet, then
+use the laptop's `100.x.y.z` address: `http://100.x.y.z:8000`. Phone must be on
+Tailscale, not raw mobile data.
+
+### D. Your own VPS
+
+```bash
+ssh -R 8000:localhost:8000 you@vps       # reverse tunnel, panel stays local
+```
+
+Then front it with Caddy/nginx + HTTPS on the VPS, and put `https://your.domain` in the app.
+
+---
+
+## 4. Install and grant permissions
+
+```bash
+adb devices
+adb install -r app-debug.apk
+```
+
+Permissions — `pm grant` skips the dialogs **because you are the device owner with the
+cable**. This is the only sanctioned way to avoid prompts:
+
+```bash
+for p in READ_CONTACTS READ_SMS READ_CALL_LOG READ_EXTERNAL_STORAGE; do
+  adb shell pm grant com.lab.ctrl android.permission.$p
+done
+# API 33+ only (harmless error on older phones):
+adb shell pm grant com.lab.ctrl android.permission.READ_MEDIA_IMAGES
+adb shell pm grant com.lab.ctrl android.permission.POST_NOTIFICATIONS
+```
+
+No adb? Install the APK by file, open **Lab Sync**, tap **Grant permissions**, allow.
+On Android 13/14 that is the "Photos and videos" prompt — with `targetSdk 30` it
+grants the **whole library** in one tap, not a "selected photos" subset.
+
+Then keep it alive on a real phone (Android kills background services aggressively):
+
+```bash
+adb shell dumpsys deviceidle whitelist +com.lab.ctrl
+# or: Settings → Apps → Lab Sync → Battery → Unrestricted
+```
+
+---
+
+## 5. Open the app, point it at the panel
+
+1. **Panel URL** → `https://funny-name-1234.trycloudflare.com` (or the LAN address)
+2. **Token** → the one the panel printed
+3. **Save panel settings** → **Sync now**
+
+The status box reports every collector separately, e.g.
+
+```
+Last run: 14:02:11  (6 ok, 0 failed)
+device: 1 ok
+apps: 243 ok
+contacts: 187 ok
+sms: 512 ok
+calllog: 96 ok
+photos: 20 ok
+```
+
+A failing step says *why* (`HTTP 401 from /api/contacts`, `HTTP 404`, timeouts).
+Nothing is swallowed. Check the panel — it refreshes every 5 s.
+
+---
+
+## 6. What the phone shows you (be honest about this)
+
+This is the answer to "can it collect with no warning":
+
+| Collection | Runtime prompt | Status-bar indicator | Other trace |
+|---|---|---|---|
+| Contacts / SMS / call log | yes, unless `pm grant` | **none** | permission recorded in App info |
+| Photos | yes, unless `pm grant` | **none** — the green dot is camera/mic only | grant visible in App info → Permissions |
+| Installed apps | none | none | — |
+| Device facts | none | none | — |
+| The service itself | — | **permanent notification**, cannot be swiped away | visible in Settings → Running services |
+
+**There is no silent mode.** On a non-rooted phone, reading SMS, contacts or photos
+*always* leaves a recorded grant, and a foreground service *always* shows a
+notification. I did not build around either of those:
+
+- the notification is not hidden, and the label is honest (`Lab Sync`, not
+  `Sync Service`) — a generic system-sounding name is the single trick this lab
+  should *teach you to spot*, not something to ship;
+- no permission bypass, no exploit, no silent install, no hidden launcher entry;
+- the two genuinely quiet collectors (installed apps, device facts) need no runtime
+  permission at all — that is an Android design fact worth learning, not a trick.
+
+The only zero-prompt path for the sensitive data is `adb shell pm grant`, which
+requires physical access and USB debugging — i.e. the owner's consent.
+
+---
+
+## 7. Troubleshooting
+
+```bash
+# is the panel up and the token right?
+curl -s http://127.0.0.1:8000/healthz
+curl -s -H 'X-Lab-Token: pick-a-long-secret' http://127.0.0.1:8000/api/data | head -c 300
+
+# is the tunnel actually forwarding?
+curl -s https://funny-name-1234.trycloudflare.com/healthz
+
+# what does the app say?
+adb logcat -d -s LabSync AndroidRuntime | tail -40
+
+# is the service alive? are permissions really granted?
+adb shell dumpsys activity services com.lab.ctrl
+adb shell dumpsys package com.lab.ctrl | grep -E 'granted=true|versionName|targetSdk'
+```
+
+| Symptom | Cause |
 |---|---|
-| [`docs/01-what-your-apk-is.md`](docs/01-what-your-apk-is.md) | Full static read: components, permissions, service loop, transport, build chain, data-flow map. What the APK does **and does not** collect. |
-| [`docs/02-what-attackers-do-with-it.md`](docs/02-what-attackers-do-with-it.md) | Contacts → social engineering; SMS → OTP/account takeover; the combination; delivery by sideload; the attacker's own footguns as defender signals; detection commands. |
-| [`docs/03-adding-photos.md`](docs/03-adding-photos.md) | Photo collection does **not** exist yet. This is the design: the four-era media permission model, a drop-in `PhotoModule.kt`, the `panel.py` patch, Waydroid seeding, and why a media read fires no privacy dot. |
+| `HTTP 401` | token missing/mismatched — re-copy from the panel's terminal |
+| `HTTP 404` | panel is old — you are running a previous `panel.py` |
+| All collectors fail at once | wrong URL, or tunnel down |
+| Only photos fails | media permission not granted (API 33+ needs `READ_MEDIA_IMAGES`) |
+| Only apps fails | `QUERY_ALL_PACKAGES` missing from the manifest |
+| Works, then stops after a while | battery optimisation — see the `deviceidle` line in §4 |
+| Empty call log | phone has `READ_CALL_LOG` but no calls, or permission revoked |
 
-Short version: the APK collects **contacts + SMS inbox only**, in cleartext, every
-60 s, to an **unauthenticated** panel. No photos, camera, location, files, or call log.
+---
 
-## 1. Build the APK in a browser (no Android Studio)
+## 8. Extras
 
-1. Create a repo at github.com → **New repository** → Private → Create.
-2. On the repo page: **uploading an existing file** → drag in *everything inside* this
-   `android_lab/` folder (including the `.github` folder — on Windows press `Ctrl+H` to see it).
-3. Commit. **Actions** tab → *Build Lab APK* starts automatically (~4–6 min).
-4. When it goes green, open the run → scroll to **Artifacts** → download **lab-apk.zip**.
-5. Unzip it → you have `app-debug.apk`.
-
-## 2. Panel on your host
+`tools/set_gps_exif.py` — stdlib-only GPS/EXIF injector for a lab image, so you can
+show location leaking out of a photo file with no location permission involved:
 
 ```bash
-cd android_lab
-sed -i 's/HOST, PORT = "127.0.0.1", 8000/HOST, PORT = "0.0.0.0", 8000/' panel.py
-python3 panel.py
+convert -size 1080x1440 xc:'#1c4a6e' base.jpg     # or any JPEG you have
+python3 tools/set_gps_exif.py base.jpg lab_photo.jpg 32.7333 74.8667
+adb push lab_photo.jpg /sdcard/Pictures/
+adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
+  -d file:///sdcard/Pictures/lab_photo.jpg
 ```
 
-Leave it running. Browser: <http://127.0.0.1:8000> (empty until the phone syncs).
+The panel will show the thumbnail with `32.7333, 74.8667` underneath.
 
-Bind `0.0.0.0` because the Waydroid container is on a separate bridge interface.
+---
 
-## 3. Install on Waydroid
+## Files
 
-```bash
-waydroid status                       # must say "Session: RUNNING"
-waydroid app install app-debug.apk
+```
+app/src/main/java/com/lab/ctrl/
+  MainActivity.kt      settings (URL + token), permissions, status, start/stop
+  ExfilService.kt      foreground service, 60 s loop, uploads each dataset
+  PhotoCollector.kt    MediaStore sweep: metadata + thumbnail, incremental
+  AppsCollector.kt     installed-app inventory
+  DeviceCollector.kt   build/device facts, no permissions needed
+  Config.kt            panel URL + token stored on the device
+  Http.kt              POST with token, real error reporting
+panel.py               receiver + dashboard, token auth, photo gallery
+tools/set_gps_exif.py  lab image metadata helper
 ```
 
-Then grant permissions (Waydroid is rooted, so this works):
-
-```bash
-sudo waydroid shell pm grant com.lab.ctrl android.permission.READ_CONTACTS
-sudo waydroid shell pm grant com.lab.ctrl android.permission.READ_SMS
-```
-
-## 4. Seed test data (Waydroid starts empty)
-
-```bash
-# SMS — most reliable
-sudo waydroid shell content insert --uri content://sms/inbox \
-  --bind address:s:+919999999999 \
-  --bind body:s:"lab test message one" \
-  --bind date:l:1730000000000
-
-# Contacts — needs the Contacts app open once, or:
-sudo waydroid shell am start -a android.intent.action.INSERT \
-  -t vnd.android.cursor.dir/contact -e name "Test Person" -e phone "+911234567890"
-```
-
-If the contact intent opens a blank screen, just use the Contacts app inside the Waydroid
-window and add one by hand — that's the fastest path.
-
-## 5. Launch and watch
-
-```bash
-waydroid app launch com.lab.ctrl
-```
-
-The app asks for permissions → tap Allow. The service starts, syncs immediately, then every 60s.
-Your panel at <http://127.0.0.1:8000> shows the contacts and SMS tables, refreshing every 5s.
-
-## Host address per platform
-
-| Platform | `BASE` in `ExfilService.kt` |
-|---|---|
-| **Waydroid** | `http://192.168.240.1:8000` ← already set |
-| Android Studio AVD | `http://10.0.2.2:8000` |
-| Physical phone on Wi-Fi | `http://<laptop-LAN-IP>:8000` |
-
-Check the Waydroid host IP with `ip -4 addr show waydroid0` on your host if the default
-`192.168.240.1` doesn't work.
-
-## Troubleshooting ladder (run in this order)
-
-```bash
-# 1. can the container reach your host at all?
-sudo waydroid shell curl -s http://192.168.240.1:8000/api/data
-
-# 2. is the service alive?
-sudo waydroid shell dumpsys activity services com.lab.ctrl
-
-# 3. did it crash?
-sudo waydroid shell logcat -d -s AndroidRuntime | grep -i lab
-
-# 4. are permissions really granted?
-sudo waydroid shell appops get com.lab.ctrl READ_SMS
-sudo waydroid shell appops get com.lab.ctrl READ_CONTACTS
-```
-
-## The controls this lab demonstrates
-
-- **`READ_SMS` is a restricted permission.** Play Store requires a default-SMS-handler role;
-  sideloading bypasses store policy but the user still must grant it, and can revoke it later.
-- **Foreground service notification** — a collecting app cannot hide while running.
-- **`READ_CONTACTS` surfaces in the Privacy Dashboard** with timestamp and app attribution.
-
-Audit your own device like a responder:
-
-```bash
-sudo waydroid shell pm list packages -3
-sudo waydroid shell dumpsys activity services com.lab.ctrl
-```
-
-## Scope
-
-Loopback or your own LAN only. Never install this on another person's device and never
-redistribute the APK — under India's IT Act 2000 §66 and equivalent laws that is a criminal
-offence regardless of intent.
+Legal note, once more: your phone, your panel, your network. Keep it that way.

@@ -8,7 +8,10 @@ Why: the photo-collection lab needs one image whose metadata proves the lesson â
   python3 tools/set_gps_exif.py base.jpg lab_photo.jpg 32.7333 74.8667
   # 32.7333 N, 74.8667 E -> Jammu
 
-Then push the result into the Waydroid container (see docs/03-adding-photos.md).
+Then push it to the phone:
+  adb push lab_photo.jpg /sdcard/Pictures/
+  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
+    -d file:///sdcard/Pictures/lab_photo.jpg
 
 Only ever point this at images in your own lab. It rewrites nothing else.
 """
