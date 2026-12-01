@@ -1,5 +1,12 @@
 name: Build Lab APK
 
+# The panel URL + token are compiled into the APK so the phone needs no setup.
+# Add them once as repository secrets:
+#   Settings -> Secrets and variables -> Actions -> New repository secret
+#     LAB_PANEL_URL    e.g. https://lab.yourdomain.com
+#     LAB_PANEL_TOKEN  the token panel.py / tools/start.sh printed
+# Then every push builds an APK that already knows where to send.
+
 on:
   push:
   workflow_dispatch:
@@ -15,19 +22,58 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Use preinstalled Android SDK
+      - name: Check the baked panel config
+        env:
+          LAB_PANEL_URL: ${{ secrets.LAB_PANEL_URL }}
+          LAB_PANEL_TOKEN: ${{ secrets.LAB_PANEL_TOKEN }}
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
-          ls "$ANDROID_HOME/platforms" || true
-          ls "$ANDROID_HOME/build-tools" || true
+          missing=""
+          [ -z "${LAB_PANEL_URL}" ]   && missing="$missing LAB_PANEL_URL"
+          [ -z "${LAB_PANEL_TOKEN}" ] && missing="$missing LAB_PANEL_TOKEN"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secret(s):$missing"
+            echo "Add them in Settings -> Secrets and variables -> Actions."
+            echo "LAB_PANEL_URL   = https://lab.yourdomain.com   (no trailing slash)"
+            echo "LAB_PANEL_TOKEN = the token printed by panel.py / tools/start.sh"
+            echo ""
+            echo "Without them the APK would have an empty endpoint and a settings screen,"
+            echo "which is exactly what we are avoiding. Failing on purpose."
+            exit 1
+          fi
+          case "$LAB_PANEL_URL" in
+            https://*|http://*) ;;
+            *) echo "::error::LAB_PANEL_URL must start with https:// or http:// (got: $LAB_PANEL_URL)"; exit 1 ;;
+          esac
+          echo "Panel host: $(echo "$LAB_PANEL_URL" | sed -E 's#^https?://##' | cut -d/ -f1)"
+          echo "Token length: ${#LAB_PANEL_TOKEN} characters"
+          case "$LAB_PANEL_URL" in
+            *trycloudflare.com)
+              echo "::warning::This is a Cloudflare QUICK tunnel URL. It changes every restart,"
+              echo "::warning::so this APK will stop working when the tunnel restarts."
+              echo "::warning::Use a named tunnel on your own domain for a URL that stays put." ;;
+          esac
 
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.5'
 
       - name: Build debug APK
+        env:
+          LAB_PANEL_URL: ${{ secrets.LAB_PANEL_URL }}
+          LAB_PANEL_TOKEN: ${{ secrets.LAB_PANEL_TOKEN }}
         run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Confirm the config really is baked in
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          ls -la "$APK"
+          # the token string must appear in the compiled classes
+          if unzip -p "$APK" 'classes*.dex' | grep -qaF "${{ secrets.LAB_PANEL_TOKEN }}"; then
+            echo "OK: token is compiled into the APK"
+          else
+            echo "::error::Token not found in the APK — the build did not pick up the secrets"
+            exit 1
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
