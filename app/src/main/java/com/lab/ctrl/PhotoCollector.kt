@@ -112,7 +112,9 @@ object PhotoCollector {
         while (probe.outWidth / scale > THUMB_PX || probe.outHeight / scale > THUMB_PX) scale *= 2
 
         val opts = BitmapFactory.Options().apply { inSampleSize = scale }
-        val bmp: Bitmap? = ctx.contentResolver.openInputStream(uri)?.use {
+        // Non-null declared type on purpose: the `?: return ""` below guarantees it,
+        // and declaring it `Bitmap?` would stop Kotlin from smart-casting after the elvis.
+        val bmp: Bitmap = ctx.contentResolver.openInputStream(uri)?.use {
             BitmapFactory.decodeStream(it, null, opts)
         } ?: return ""
 
