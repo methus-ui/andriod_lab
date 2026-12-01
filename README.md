@@ -10,10 +10,28 @@ android_lab/
 ├── app/src/main/java/com/lab/ctrl/MainActivity.kt    ← asks permissions, starts service
 ├── app/src/main/java/com/lab/ctrl/ExfilService.kt    ← reads Contacts + SMS, POSTs to panel
 ├── build.gradle
+├── docs/                        ← what the APK is, what it's worth, how photos would work
+│   ├── 01-what-your-apk-is.md
+│   ├── 02-what-attackers-do-with-it.md
+│   └── 03-adding-photos.md
 ├── settings.gradle
 ├── gradle.properties
-└── panel.py                      ← local dashboard at 127.0.0.1:8000
+├── panel.py                      ← local dashboard at 127.0.0.1:8000
+└── tools/set_gps_exif.py         ← stdlib-only: inject GPS EXIF into a lab JPEG
 ```
+
+## Read the analysis first
+
+Three write-ups in `docs/` explain what this APK is and what it is worth to an attacker:
+
+| Document | What it covers |
+|---|---|
+| [`docs/01-what-your-apk-is.md`](docs/01-what-your-apk-is.md) | Full static read: components, permissions, service loop, transport, build chain, data-flow map. What the APK does **and does not** collect. |
+| [`docs/02-what-attackers-do-with-it.md`](docs/02-what-attackers-do-with-it.md) | Contacts → social engineering; SMS → OTP/account takeover; the combination; delivery by sideload; the attacker's own footguns as defender signals; detection commands. |
+| [`docs/03-adding-photos.md`](docs/03-adding-photos.md) | Photo collection does **not** exist yet. This is the design: the four-era media permission model, a drop-in `PhotoModule.kt`, the `panel.py` patch, Waydroid seeding, and why a media read fires no privacy dot. |
+
+Short version: the APK collects **contacts + SMS inbox only**, in cleartext, every
+60 s, to an **unauthenticated** panel. No photos, camera, location, files, or call log.
 
 ## 1. Build the APK in a browser (no Android Studio)
 
