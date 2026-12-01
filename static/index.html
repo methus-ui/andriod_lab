@@ -144,6 +144,8 @@ tbody tr:hover td{background:var(--card)}
 .skel{height:13px;border-radius:6px;background:linear-gradient(90deg,#161b26,#1e2533,#161b26);
       background-size:200% 100%;animation:sh 1.1s infinite}
 @keyframes sh{0%{background-position:200% 0}100%{background-position:-200% 0}}
+.btn.lock{text-decoration:none;display:inline-flex;align-items:center;opacity:.75}
+.btn.lock:hover{opacity:1}
 .pager{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;padding:20px 0 6px}
 .pager button{min-width:34px;height:34px;padding:0 9px;border-radius:9px;border:1px solid var(--line);
   background:var(--card);color:var(--fg);font:inherit;font-size:13px;cursor:pointer;
@@ -214,6 +216,7 @@ tbody tr:hover td{background:var(--card)}
         <span>⌕</span><input id="q" placeholder="search…" autocomplete="off">
       </div>
       <button class="btn" id="refresh">Refresh</button>
+      <a class="btn lock" href="/logout" title="forget the password on this browser">Log out</a>
       <button class="btn" id="tokBtn" title="change token">🔑</button>
     </div>
     <div class="view" id="view"></div>

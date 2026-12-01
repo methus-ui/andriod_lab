@@ -83,18 +83,27 @@ APK, and rotate the token if it leaks (restart the panel with a new one and rebu
 ## 2. Run the panel
 
 ```bash
-python3 panel.py --token pick-a-long-secret
+python3 panel.py --password pick-a-long-secret
 ```
 
 ```
 ┌─ LAB PANEL ─────────────────────────────────────────────
 │  local      http://127.0.0.1:8000
-│  token      pick-a-long-secret
-│  the phone needs both the public URL and this token
+│  password   pick-a-long-secret
+│  log in at <url>/login with that password; the phone has it built in
 └─────────────────────────────────────────────────────────
 ```
 
-Open <http://127.0.0.1:8000>, paste the token once — it is remembered in your browser.
+Open <http://127.0.0.1:8000> → you land on a **password page** → type it once and you
+stay logged in for 30 days (`labtok` cookie, HttpOnly, SameSite=Strict, `Secure` when
+the request came through the tunnel). There is a **Log out** button in the top bar.
+
+Five wrong passwords from one IP and that IP is locked out for 5 minutes — the point
+where a public hostname would otherwise be password-guessed in an afternoon.
+
+**The password is one value used twice:** typed in the browser, and compiled into the
+APK as `LAB_PANEL_TOKEN` so the phone never asks. Change it in one place and you change
+both — panel flag, GitHub secret, rebuild.
 
 ### Devices are kept forever
 
@@ -241,7 +250,7 @@ ingress:
 Run it:
 
 ```bash
-python3 panel.py --token pick-a-long-secret     # terminal 1 — stays on 127.0.0.1
+python3 panel.py --password pick-a-long-secret     # terminal 1 — stays on 127.0.0.1
 cloudflared tunnel run lab-panel                # terminal 2
 ```
 
@@ -274,7 +283,7 @@ curl -s -o /dev/null -w '%{http_code}\n' https://lab.yourdomain.com/api/summary 
 If you do not own a domain, this gives you a random HTTPS URL in one command:
 
 ```bash
-python3 panel.py --token pick-a-long-secret     # terminal 1
+python3 panel.py --password pick-a-long-secret     # terminal 1
 cloudflared tunnel --url http://127.0.0.1:8000  # terminal 2
 ```
 

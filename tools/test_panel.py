@@ -77,6 +77,20 @@ def post(port, path, obj, device=None, label=None, token=TOKEN):
     return j(port, path, method="POST", body=obj, headers=h, token=token)
 
 
+def no_redirect(port, method, path, body=None, headers=None):
+    """No redirect following — call() hides the login flow behind a 302."""
+    import http.client
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    h = {"Content-Length": str(len(body))} if body is not None else {}
+    h.update(headers or {})
+    c.request(method, path, body=body, headers=h)
+    r = c.getresponse()
+    hdrs = {k.lower(): v for k, v in r.getheaders()}
+    data = r.read()
+    c.close()
+    return r.status, hdrs, data
+
+
 def start(port, cwd):
     p = subprocess.Popen(
         [sys.executable, PANEL, "--port", str(port), "--token", TOKEN],
@@ -111,6 +125,39 @@ def main():
         check("wrong token is refused (401)", code == 401, code)
         code, _ = j(port, "/api/devices", token=None)
         check("no token is refused (401)", code == 401, code)
+
+        # ---- password login (what a browser sees) ---------------------------
+        form = {"Content-Type": "application/x-www-form-urlencoded"}
+
+        code, hdrs, _ = no_redirect(port, "GET", "/")
+        check("browser without a cookie is redirected to /login",
+              code == 302 and hdrs.get("location") == "/login", (code, hdrs.get("location")))
+
+        code, _, body = no_redirect(port, "GET", "/login")
+        check("login page is served", code == 200 and b"password" in body.lower(), code)
+
+        code, hdrs, _ = no_redirect(port, "POST", "/login", b"password=wrong", form)
+        check("wrong password bounces back with an error",
+              code == 302 and hdrs.get("location") == "/login?e=1",
+              (code, hdrs.get("location")))
+
+        code, hdrs, _ = no_redirect(port, "POST", "/login", ("password=" + TOKEN).encode(), form)
+        set_cookie = hdrs.get("set-cookie") or ""
+        cookie = set_cookie.split(";")[0]
+        check("right password sets the cookie and redirects to the dashboard",
+              code == 302 and hdrs.get("location") == "/" and cookie == "labtok=" + TOKEN,
+              (code, hdrs.get("location"), cookie))
+        check("cookie is HttpOnly and SameSite=Strict",
+              "httponly" in set_cookie.lower() and "samesite=strict" in set_cookie.lower(),
+              set_cookie)
+
+        code, _, _ = no_redirect(port, "GET", "/", headers={"Cookie": cookie})
+        check("cookie opens the dashboard", code == 200, code)
+
+        code, hdrs, _ = no_redirect(port, "GET", "/logout", headers={"Cookie": cookie})
+        check("logout clears the cookie",
+              code == 302 and "max-age=0" in (hdrs.get("set-cookie") or "").lower(),
+              hdrs.get("set-cookie"))
 
         # ---- empty state
         code, body = j(port, "/api/devices")
@@ -182,6 +229,12 @@ def main():
         _, phc = j(port, "/api/photos?device=devAAA")
         check("re-sending a known photo does not duplicate it",
               len(phc["rows"]) == 2, len(phc["rows"]))
+
+        # ---- brute force gets locked out (last login test: it bans 127.0.0.1) ---
+        for _ in range(5):
+            no_redirect(port, "POST", "/login", b"password=nope", form)
+        code, _, _ = no_redirect(port, "POST", "/login", b"password=nope", form)
+        check("sixth wrong password is rate limited (429)", code == 429, code)
 
         # ---- search
         _, r = j(port, "/api/sms?device=devBBB&q=two")

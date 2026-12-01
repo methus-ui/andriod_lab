@@ -29,7 +29,8 @@ usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0; }
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --port)      PORT="${2:?}"; shift 2 ;;
-    --token)     TOKEN="${2:?}"; shift 2 ;;
+    --password)  TOKEN="${2:?}"; shift 2 ;;
+    --token)     TOKEN="${2:?}"; shift 2 ;;   # same thing, older name
     --named)     MODE="named"; NAMED="${2:?}"; shift 2 ;;
     --open|--demo) OPEN=1; shift ;;
     --lan)       MODE="lan"; shift ;;
@@ -148,10 +149,11 @@ cat <<BOX
 
      Panel URL   ${URL:-http://127.0.0.1:$PORT (this machine only)}
 
-     Token       ${TOKEN:-(none — demo mode, anyone with the URL can read it)}
+     Password    ${TOKEN:-(none — demo mode, anyone with the URL can read it)}
 
-  On the phone the app asks for nothing: tap "Allow access & start",
-  accept the Android permission dialogs, done.
+  Browser: ${URL:-http://127.0.0.1:$PORT}   → enter the password once, stays logged in.
+  Phone:   the app asks for nothing — tap "Allow access & start", accept the
+           Android permission dialogs, done.
 
   Check from the phone's browser first, ${CHECK_HINT}:
      ${URL:-http://127.0.0.1:$PORT}/healthz     → should print {"ok": true, ...}
@@ -168,7 +170,7 @@ case "$MODE" in
           echo ;;
   named)  echo "  This URL is stable. Bake it into the APK once (README section 1):"
           echo "     LAB_PANEL_URL=$URL"
-          if [[ "$OPEN" != "1" ]]; then echo "     LAB_PANEL_TOKEN=$TOKEN"; fi
+          if [[ "$OPEN" != "1" ]]; then echo "     LAB_PANEL_TOKEN=$TOKEN   (the phone's copy of the password)"; fi
           echo "  ...as GitHub repository secrets, and the phone needs zero setup."
           echo "  Logs: $TUNNEL_LOG" ; echo ;;
   lan)    echo "  LAN mode: the panel is bound to 0.0.0.0. Only devices on this Wi-Fi"

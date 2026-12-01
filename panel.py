@@ -114,6 +114,44 @@ def pick_device(qs):
     return best
 
 
+# ------------------------------------------------------------------ login page
+LOGIN_FAILS = {}                 # ip -> (fails, window_start)
+LOGIN_WINDOW = 300               # 5 minutes
+LOGIN_MAX = 5                    # attempts before a cool-down
+
+
+def login_page(err=""):
+    e = '<div class="err">' + err + '</div>' if err else ''
+    return """<!doctype html><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<title>lab panel</title>
+<style>
+:root{--bg:#0b0e14;--card:#151a24;--line:#232a38;--fg:#e6edf3;--dim:#8b949e;--acc:#2563eb}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);
+ color:var(--fg);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+form{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:28px;
+ width:min(360px,90vw)}
+h1{margin:0 0 6px;font-size:16px;letter-spacing:.2px}
+p{margin:0 0 18px;color:var(--dim);font-size:12px}
+input{width:100%;padding:11px 12px;border-radius:9px;border:1px solid var(--line);
+ background:#0e131b;color:var(--fg);font:inherit}
+input:focus{outline:none;border-color:var(--acc)}
+button{margin-top:12px;width:100%;padding:11px;border:0;border-radius:9px;background:var(--acc);
+ color:#fff;font:inherit;font-weight:600;cursor:pointer}
+button:hover{filter:brightness(1.1)}
+.err{margin-top:12px;color:#f87171;font-size:12px}
+</style>
+<form method=post action=/login>
+  <h1>Lab panel</h1>
+  <p>Password required. The phone needs no password &mdash; it is compiled in.</p>
+  <input name=password type=password autofocus autocomplete=current-password placeholder=password>
+  <button>Unlock</button>
+  """ + e + """
+</form>
+"""
+
+
 # ------------------------------------------------------------------ storage
 def photo_id(raw):
     return hashlib.sha1(raw).hexdigest()[:16]
@@ -260,6 +298,10 @@ class H(BaseHTTPRequestHandler):
                 return v.split(",")[0].strip()
         return self.client_address[0]
 
+    def _is_https(self):
+        proto = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip()
+        return proto.lower() == "https"
+
     def _log_access(self, status):
         ACCESS.appendleft({
             "t": time.strftime("%H:%M:%S"),
@@ -271,7 +313,7 @@ class H(BaseHTTPRequestHandler):
     def _authed(self):
         if not TOKEN:            # --open / --demo: no gate at all (demo only)
             return True
-        if self.headers.get("X-Lab-Token") == TOKEN:
+        if secrets.compare_digest(self.headers.get("X-Lab-Token") or "", TOKEN):
             ok = True
         else:
             qs = parse_qs(urlparse(self.path).query)
@@ -279,7 +321,7 @@ class H(BaseHTTPRequestHandler):
             if not ok:
                 for part in (self.headers.get("Cookie") or "").split(";"):
                     k, _, v = part.strip().partition("=")
-                    if k == "labtok" and v == TOKEN:
+                    if k == "labtok" and secrets.compare_digest(v, TOKEN):
                         ok = True
                         break
         if not ok:
@@ -297,7 +339,22 @@ class H(BaseHTTPRequestHandler):
         if p == "/favicon.ico":
             return self._send(204, b"", "image/x-icon")
 
+        # --- password login page (browser only; the app keeps using its header) ---
+        if p == "/login":
+            if not TOKEN:
+                return self._send(302, "", "text/plain", {"Location": "/"})
+            return self._send(200, login_page("Wrong password." if qs.get("e") else ""),
+                              "text/html; charset=utf-8")
+        if p == "/logout":
+            return self._send(302, "", "text/plain", {
+                "Location": "/login",
+                "Set-Cookie": "labtok=; Path=/; Max-Age=0",
+            })
+
         if not self._authed():
+            # a browser asking for a page gets the form, an API call gets JSON
+            if p in ("/", "/index.html") or p.startswith("/photo/"):
+                return self._send(302, "", "text/plain", {"Location": "/login"})
             return self._json({"ok": False, "error": "bad or missing token"}, 401)
 
         cookie = ({} if not TOKEN else
@@ -367,11 +424,46 @@ class H(BaseHTTPRequestHandler):
 
         return self._json({"ok": False, "error": "not found"}, 404)
 
+    def _login(self):
+        ip = self._client_ip()
+        now = time.time()
+        fails, start = LOGIN_FAILS.get(ip, (0, now))
+        if now - start > LOGIN_WINDOW:
+            fails, start = 0, now
+        if fails >= LOGIN_MAX:
+            self._log_access(429)
+            return self._send(429, login_page("Too many attempts. Wait 5 minutes."),
+                              "text/html; charset=utf-8", {"Retry-After": "300"})
+
+        try:
+            n = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            n = 0
+        raw = self.rfile.read(min(max(n, 0), 4096)).decode("utf-8", "replace")
+        given = (parse_qs(raw).get("password") or [""])[0]
+
+        if TOKEN and secrets.compare_digest(given, TOKEN):
+            LOGIN_FAILS.pop(ip, None)
+            self._log_access(200)
+            secure = "; Secure" if self._is_https() else ""
+            return self._send(302, "", "text/plain", {
+                "Location": "/",
+                "Set-Cookie": ("labtok=" + TOKEN +
+                               "; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000" + secure),
+            })
+
+        LOGIN_FAILS[ip] = (fails + 1, start)
+        time.sleep(0.8)                     # slow a guessing loop to a crawl
+        self._log_access(401)
+        return self._send(302, "", "text/plain", {"Location": "/login?e=1"})
+
     def do_HEAD(self):
         self.do_GET()
 
     # ----------------------------------------------------------------- POST
     def do_POST(self):
+        if urlparse(self.path).path == "/login":
+            return self._login()
         if not self._authed():
             return self._json({"ok": False, "error": "bad or missing token"}, 401)
 
@@ -461,7 +553,8 @@ def main():
     ap.add_argument("--host", default="127.0.0.1",
                     help="bind address (127.0.0.1 locally; 0.0.0.0 only behind a tunnel)")
     ap.add_argument("--port", type=int, default=8000)
-    ap.add_argument("--token", default=None, help="shared secret the phone must send")
+    ap.add_argument("--password", "--token", dest="token", default=None,
+                    help="password for the browser and the phone (same value)")
     ap.add_argument("--open", "--demo", "--no-token", dest="open_panel",
                     action="store_true",
                     help="DEMO ONLY: no token. Anyone who has the URL can read the "
@@ -489,9 +582,9 @@ def main():
 
     print("┌─ LAB PANEL ─────────────────────────────────────────────")
     print(f"│  local      http://{a.host}:{a.port}")
-    print("│  token      " + (TOKEN or "NONE (--open)"))
+    print("│  password   " + (TOKEN or "NONE (--open)"))
     print(f"│  devices    {len(STORE['devices'])} known, kept forever")
-    print("│  the phone needs both the public URL and this token")
+    print("│  log in at <url>/login with that password; the phone has it built in")
     if a.host == "0.0.0.0":
         print("│  WARNING    bound to all interfaces: anything that can route")
         print("│             here can reach the API. Token is the only gate.")
