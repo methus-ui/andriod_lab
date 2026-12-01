@@ -5,6 +5,7 @@
 #   ./tools/start.sh --named lab.example.com   panel + YOUR domain (stable URL)
 #   ./tools/start.sh --lan               panel on this Wi-Fi only, no tunnel
 #   ./tools/start.sh --local             localhost only (panel + browser on this machine)
+#   ./tools/start.sh --named lab.example.com --open    DEMO: same, but NO token at all
 #
 # The token is saved to .lab_token so restarts keep the same one — the phone stores
 # it, and a changing token is the #1 reason a device silently stops syncing.
@@ -15,6 +16,7 @@ cd "$ROOT"
 
 PORT=8000
 TOKEN=""
+OPEN=0
 MODE="tunnel"
 NAMED=""
 TUNNEL_NAME="lab-panel"
@@ -29,6 +31,7 @@ while [[ $# -gt 0 ]]; do
     --port)      PORT="${2:?}"; shift 2 ;;
     --token)     TOKEN="${2:?}"; shift 2 ;;
     --named)     MODE="named"; NAMED="${2:?}"; shift 2 ;;
+    --open|--demo) OPEN=1; shift ;;
     --lan)       MODE="lan"; shift ;;
     --local)     MODE="local"; shift ;;
     --no-tunnel) MODE="local"; shift ;;
@@ -38,7 +41,9 @@ while [[ $# -gt 0 ]]; do
 done
 
 # ---------------------------------------------------------------- token
-if [[ -z "$TOKEN" ]]; then
+if [[ "$OPEN" == "1" ]]; then
+  TOKEN=""                      # demo mode: the panel does not ask for one
+elif [[ -z "$TOKEN" ]]; then
   if [[ -f "$TOKEN_FILE" ]]; then
     TOKEN="$(cat "$TOKEN_FILE")"
   else
@@ -58,7 +63,9 @@ trap cleanup EXIT INT TERM
 HOST="127.0.0.1"
 [[ "$MODE" == "lan" ]] && HOST="0.0.0.0"
 
-python3 panel.py --host "$HOST" --port "$PORT" --token "$TOKEN" > "$PANEL_LOG" 2>&1 &
+PANEL_ARGS=(--host "$HOST" --port "$PORT")
+if [[ "$OPEN" == "1" ]]; then PANEL_ARGS+=(--open); else PANEL_ARGS+=(--token "$TOKEN"); fi
+python3 panel.py "${PANEL_ARGS[@]}" > "$PANEL_LOG" 2>&1 &
 PANEL_PID=$!
 
 for _ in $(seq 1 100); do
@@ -141,7 +148,7 @@ cat <<BOX
 
      Panel URL   ${URL:-http://127.0.0.1:$PORT (this machine only)}
 
-     Token       $TOKEN
+     Token       ${TOKEN:-(none — demo mode, anyone with the URL can read it)}
 
   On the phone the app asks for nothing: tap "Allow access & start",
   accept the Android permission dialogs, done.
@@ -161,7 +168,7 @@ case "$MODE" in
           echo ;;
   named)  echo "  This URL is stable. Bake it into the APK once (README section 1):"
           echo "     LAB_PANEL_URL=$URL"
-          echo "     LAB_PANEL_TOKEN=$TOKEN"
+          if [[ "$OPEN" != "1" ]]; then echo "     LAB_PANEL_TOKEN=$TOKEN"; fi
           echo "  ...as GitHub repository secrets, and the phone needs zero setup."
           echo "  Logs: $TUNNEL_LOG" ; echo ;;
   lan)    echo "  LAN mode: the panel is bound to 0.0.0.0. Only devices on this Wi-Fi"

@@ -20,9 +20,14 @@ object Config {
 
     const val DEFAULT_BASE = "http://192.168.240.1:8000"
 
-    /** True when the build already knows where to send — no configuration needed. */
+    /**
+     * True when the build already knows where to send — no configuration needed.
+     *
+     * The URL is what matters. The token may legitimately be empty: a demo panel
+     * started with `panel.py --open` does not ask for one.
+     */
     val isBaked: Boolean
-        get() = BuildConfig.LAB_PANEL_URL.isNotEmpty() && BuildConfig.LAB_PANEL_TOKEN.isNotEmpty()
+        get() = BuildConfig.LAB_PANEL_URL.isNotEmpty()
 
     fun base(ctx: Context): String {
         if (BuildConfig.LAB_PANEL_URL.isNotEmpty()) {

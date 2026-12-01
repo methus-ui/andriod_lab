@@ -269,6 +269,8 @@ class H(BaseHTTPRequestHandler):
         })
 
     def _authed(self):
+        if not TOKEN:            # --open / --demo: no gate at all (demo only)
+            return True
         if self.headers.get("X-Lab-Token") == TOKEN:
             ok = True
         else:
@@ -298,7 +300,8 @@ class H(BaseHTTPRequestHandler):
         if not self._authed():
             return self._json({"ok": False, "error": "bad or missing token"}, 401)
 
-        cookie = {"Set-Cookie": f"labtok={TOKEN}; Path=/; HttpOnly; SameSite=Strict"}
+        cookie = ({} if not TOKEN else
+                  {"Set-Cookie": f"labtok={TOKEN}; Path=/; HttpOnly; SameSite=Strict"})
 
         if p == "/":
             return self._send(200, DASH, "text/html; charset=utf-8", cookie)
@@ -449,6 +452,10 @@ def main():
                     help="bind address (127.0.0.1 locally; 0.0.0.0 only behind a tunnel)")
     ap.add_argument("--port", type=int, default=8000)
     ap.add_argument("--token", default=None, help="shared secret the phone must send")
+    ap.add_argument("--open", "--demo", "--no-token", dest="open_panel",
+                    action="store_true",
+                    help="DEMO ONLY: no token. Anyone who has the URL can read the "
+                         "dashboard, SMS, contacts, call log and photos.")
     ap.add_argument("--forget", metavar="DEVICE_ID",
                     help="remove a device from lab_data.json and exit")
     a = ap.parse_args()
@@ -467,18 +474,25 @@ def main():
               + ", ".join(STORE["devices"].keys()))
         return
 
-    TOKEN = a.token or secrets.token_urlsafe(12)
+    TOKEN = "" if a.open_panel else (a.token or secrets.token_urlsafe(12))
     load()
 
     print("┌─ LAB PANEL ─────────────────────────────────────────────")
     print(f"│  local      http://{a.host}:{a.port}")
-    print(f"│  token      {TOKEN}")
+    print("│  token      " + (TOKEN or "NONE (--open)"))
     print(f"│  devices    {len(STORE['devices'])} known, kept forever")
     print("│  the phone needs both the public URL and this token")
     if a.host == "0.0.0.0":
         print("│  WARNING    bound to all interfaces: anything that can route")
         print("│             here can reach the API. Token is the only gate.")
     print("└─────────────────────────────────────────────────────────")
+    if not TOKEN:
+        print()
+        print("  !!  DEMO MODE — NO TOKEN  !!")
+        print("  Anyone who has the URL can open the dashboard and read every")
+        print("  device's SMS, contacts, call log and photos. Use --open only on")
+        print("  a URL you are happy to hand out, and Ctrl-C when the demo ends.")
+        print()
     print("Ctrl-C to stop", flush=True)
 
     ThreadingHTTPServer(("" if a.host == "0.0.0.0" else a.host, a.port), H).serve_forever()

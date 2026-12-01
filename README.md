@@ -173,6 +173,7 @@ stops syncing.
 |---|---|
 | `./tools/start.sh` | panel + quick tunnel — works on mobile data, **URL changes each start** |
 | `./tools/start.sh --named lab.yourdomain.com` | panel + your own domain — **stable URL** (needs §B once) |
+| `./tools/start.sh --named lab.yourdomain.com --open` | same, **no token** — demo only, see below |
 | `./tools/start.sh --lan` | panel on this Wi-Fi only, no tunnel (binds `0.0.0.0`) |
 | `./tools/start.sh --local` | this machine only |
 
@@ -296,6 +297,21 @@ Then front it with Caddy/nginx + HTTPS on the VPS, and put `https://your.domain`
 
 ---
 
+### Demo mode: no token at all
+
+```bash
+./tools/start.sh --named lab.yourdomain.com --open
+```
+
+The panel then asks for nothing: `https://lab.yourdomain.com/` opens the dashboard in
+any browser, and the phone keeps working unchanged (it still sends `X-Lab-Token`, the
+panel just stops checking it). No rebuild, no secret.
+
+**This is a real hole, not a shortcut.** The URL is public and unauthenticated, so
+anyone who guesses it can read every device's SMS, contacts, call log and photos. Use
+it to show someone a working demo, then Ctrl-C and restart without `--open`. The panel
+prints a loud warning when it starts this way. Same applies to `panel.py --open`.
+
 ## 4. Install and grant permissions
 
 ```bash
@@ -359,6 +375,11 @@ A failing step says *why* (`HTTP 401 from /api/contacts`, `HTTP 404`, timeouts).
 Nothing is swallowed. Check the panel — it refreshes every 5 s.
 
 ---
+
+Once the permissions are granted the screen shows a **tic tac toe** board — you are X,
+the app answers with O. It is a demo screen, not a disguise: the "Lab Sync" title, the
+sync status line, the Stop link and the ongoing notification all stay exactly as they
+are, and the service is still labelled "Lab sync running".
 
 ## 6. What the phone shows you (be honest about this)
 
