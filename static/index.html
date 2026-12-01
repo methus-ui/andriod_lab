@@ -144,6 +144,15 @@ tbody tr:hover td{background:var(--card)}
 .skel{height:13px;border-radius:6px;background:linear-gradient(90deg,#161b26,#1e2533,#161b26);
       background-size:200% 100%;animation:sh 1.1s infinite}
 @keyframes sh{0%{background-position:200% 0}100%{background-position:-200% 0}}
+.pager{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;padding:20px 0 6px}
+.pager button{min-width:34px;height:34px;padding:0 9px;border-radius:9px;border:1px solid var(--line);
+  background:var(--card);color:var(--fg);font:inherit;font-size:13px;cursor:pointer;
+  transition:transform .12s,border-color .12s}
+.pager button:hover:not(:disabled){transform:translateY(-1px);border-color:var(--line2)}
+.pager button.cur{background:#2563eb;border-color:#2563eb;color:#fff;font-weight:600}
+.pager button:disabled{opacity:.3;cursor:default}
+.pager .gap{color:var(--dim);padding:0 3px;user-select:none}
+.pager .of{margin-left:10px;font-size:11px;color:var(--dim)}
 .more-row{padding:14px;text-align:center}
 .more-row .btn{font-size:12px}
 
@@ -543,6 +552,8 @@ async function drawDevices(v){
 }
 
 /* ------------------------------------------------------------------ photos */
+const PHOTO_PAGE = 48;
+
 function tile(p){
   const gps = (p.lat || p.lon) ? '<span class="gps">◉ '+Number(p.lat).toFixed(4)+', '+
     Number(p.lon).toFixed(4)+'</span>' : '';
@@ -552,28 +563,55 @@ function tile(p){
     (gps ? gps+'<br>' : '')+fmtT(p.taken || p.added)+'</figcaption></figure>';
 }
 
+/* page numbers with ellipsis: 1 … 4 5 6 … 21 */
+function pager(page, pages){
+  if(pages <= 1) return '';
+  const nums = [];
+  for(let i = 1; i <= pages; i++){
+    if(i === 1 || i === pages || Math.abs(i - page) <= 2) nums.push(i);
+    else if(nums[nums.length-1] !== '…') nums.push('…');
+  }
+  return '<div class="pager">'+
+    '<button data-page="'+(page-1)+'"'+(page===1?' disabled':'')+' title="previous">‹</button>'+
+    nums.map(v => v === '…'
+      ? '<span class="gap">…</span>'
+      : '<button data-page="'+v+'"'+(v===page?' class="cur"':'')+'>'+v+'</button>').join('')+
+    '<button data-page="'+(page+1)+'"'+(page===pages?' disabled':'')+' title="next">›</button>'+
+    '<span class="of">page '+page+' of '+pages+'</span>'+
+    '</div>';
+}
+
 async function drawPhotos(v, offset){
-  const limit = 60;
-  const r = await api('/api/photos' + dq('limit='+limit+'&offset='+offset));
-  $('subtitle').textContent = r.total + ' photo' + (r.total===1?'':'s') + ' · newest first';
-  if(r.total === 0){
+  const r = await api('/api/photos' + dq('limit='+PHOTO_PAGE+'&offset='+offset));
+  const total = r.total || 0;
+  $('subtitle').textContent = total + ' photo' + (total===1?'':'s') + ' · newest first';
+  if(total === 0){
     v.innerHTML = '<div class="empty">No photos from this device yet.<br>'+
       '<b>Check the Photos permission</b> — on Android 13+ it must be granted, and the '+
       'device needs images in MediaStore.</div>';
     return;
   }
-  const html = '<div class="grid">' + r.rows.map(tile).join('') + '</div>' +
-    (r.total > offset + limit ? '<div class="more-row"><button class="btn" id="more">Load more (' +
-      (r.total - offset - limit) + ' left)</button></div>' : '');
-  if(offset === 0) v.innerHTML = html; else v.insertAdjacentHTML('beforeend', html);
-  const more = $('more');
-  if(more) more.onclick = () => { more.remove(); drawPhotos(v, offset + limit); };
-  bindTiles(v);
+  const pages = Math.max(1, Math.ceil(total / PHOTO_PAGE));
+  const page = Math.min(pages, Math.floor(offset / PHOTO_PAGE) + 1);
+  v.innerHTML = '<div class="grid">' + r.rows.map(tile).join('') + '</div>' + pager(page, pages);
+  v.querySelectorAll('.pager button[data-page]').forEach(b => {
+    b.onclick = () => {
+      const target = Math.min(pages, Math.max(1, Number(b.dataset.page)));
+      if(target === page) return;
+      drawPhotos(v, (target - 1) * PHOTO_PAGE);
+      v.scrollIntoView({ block: 'start' });
+    };
+  });
+  bindTiles(v, r.rows);
 }
 
-async function bindTiles(scope){
+/* rows is the page we already have — no second round-trip for the lightbox */
+async function bindTiles(scope, rows){
   const meta = {};
-  try{ (await api('/api/photos' + dq('limit=1000'))).rows.forEach(p => meta[p.id] = p); }catch(e){}
+  if(!rows){
+    try{ rows = (await api('/api/photos' + dq('limit=1000'))).rows; }catch(e){ rows = []; }
+  }
+  rows.forEach(p => meta[p.id] = p);
   scope.querySelectorAll('.tile').forEach(t => {
     t.onclick = () => {
       const p = meta[t.dataset.pid] || {};

@@ -137,7 +137,8 @@ Speed comes from three things: each sheet fetches only its own rows; photos are 
 as real image files from `/photo/<id>` with year-long cache headers instead of being
 embedded as base64 in JSON; and the page polls a tiny `/api/rev` counter every 4 s and
 only redraws the active sheet when data actually changed. Lists page at 100 rows with a
-**Load more** button, and search runs server-side (`?q=`) so a 5,000-message inbox
+**numbered pager** (‹ 1 2 3 … 12 ›, 48 photos a page, click a tile for the full-size
+view and its EXIF), and search runs server-side (`?q=`) so a 5,000-message inbox
 stays responsive.
 
 The token is **required** on every request (`X-Lab-Token` header, `labtok` cookie, or

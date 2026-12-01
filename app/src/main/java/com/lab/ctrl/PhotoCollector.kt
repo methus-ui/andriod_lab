@@ -22,7 +22,11 @@ import java.io.ByteArrayOutputStream
  */
 object PhotoCollector {
 
-    private const val MAX_ITEMS = 20
+    // How much one cycle sends. The walk is incremental (oldest-first after the
+    // cursor), so a library bigger than this arrives over several 60 s cycles
+    // instead of in one enormous POST.
+    private const val MAX_ITEMS = 150
+    private const val MAX_BYTES = 6_000_000   // ~6 MB of base64 thumbnails per upload
     private const val THUMB_PX = 480
     private const val SINCE_KEY = "photo_since"
 
@@ -30,6 +34,7 @@ object PhotoCollector {
         val since = Config.get(ctx, SINCE_KEY).toLongOrNull() ?: 0L
         val arr = JSONArray()
         var newest = since
+        var bytes = 0
 
         val proj = mutableListOf(
             MediaStore.Images.Media._ID,
@@ -65,6 +70,7 @@ object PhotoCollector {
         )?.use { c ->
             var n = 0
             while (n < MAX_ITEMS && c.moveToNext()) {
+                // stop before the payload gets silly; the cursor keeps our place
                 val id = c.getLong(iId)
                 val added = c.getLong(iAdded)
                 val uri = ContentUris.withAppendedId(
@@ -75,6 +81,8 @@ object PhotoCollector {
                 } catch (_: Exception) {
                     ""
                 }
+                if (n > 0 && bytes + thumb.length > MAX_BYTES) break
+                bytes += thumb.length
 
                 arr.put(JSONObject().apply {
                     put("name", c.getString(iName) ?: "")
