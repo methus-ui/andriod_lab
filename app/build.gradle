@@ -59,12 +59,7 @@ android {
     buildTypes {
         debug {
             minifyEnabled false
-            // the APK that goes on the phone: real key, no debuggable flag
-            signingConfig signingConfigs.lab
-            debuggable false
-        }
-        release {
-            minifyEnabled false
+            // the APK that goes on the phone: our key, not the Android debug key
             signingConfig signingConfigs.lab
         }
     }
