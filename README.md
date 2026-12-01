@@ -107,8 +107,36 @@ attempt shows up in the **Access** sheet with the attacker's IP.
 
 ## 3. Make the panel reachable from "a different network"
 
-Your phone is on mobile data; the panel is on your laptop behind NAT. Five options —
-B is what you want if you own a domain.
+Your phone is on mobile data; the panel is on your laptop behind NAT. Those two cannot
+talk directly — the phone needs a **public address** that forwards to your laptop.
+
+### The one-liner (start here)
+
+```bash
+./tools/start.sh
+```
+
+That starts the panel **and** a Cloudflare quick tunnel, waits for the public URL, and
+prints exactly what to type on the phone:
+
+```
+     Panel URL   https://tidy-lab-panel-jammu.trycloudflare.com
+     Token       RKT1BXauebtEtwEE
+```
+
+The token is saved to `.lab_token` and reused on every start — that matters, because
+the phone stores it, and a rotating token is the most common reason a device silently
+stops syncing.
+
+| Command | What you get |
+|---|---|
+| `./tools/start.sh` | panel + quick tunnel — works on mobile data, **URL changes each start** |
+| `./tools/start.sh --named lab.yourdomain.com` | panel + your own domain — **stable URL** (needs §B once) |
+| `./tools/start.sh --lan` | panel on this Wi-Fi only, no tunnel (binds `0.0.0.0`) |
+| `./tools/start.sh --local` | this machine only |
+
+Ctrl-C stops both. If `cloudflared` is not installed it says so and falls back to
+local-only. The manual routes are below if you prefer running the pieces yourself.
 
 ### A. Same Wi-Fi (no tunnel)
 
@@ -419,6 +447,7 @@ panel.py                        server: multi-device store, token auth, JSON API
 static/index.html               the dashboard UI (served at /)
 docs/SETUP-VM-THEN-PHONE.md     tutorial: VM first, then your phone
 cloudflared/config.yml.example  named-tunnel config template for your domain
+tools/start.sh                  one command: panel + tunnel + the URL/token to type
 tools/cloudflare-setup.sh       creates the tunnel + config + DNS record
 tools/test_panel.py             smoke test: multi-device, persistence, migration
 tools/set_gps_exif.py           lab image metadata helper (GPS in a JPEG)

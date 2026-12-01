@@ -4,6 +4,11 @@ lab_data.json.tmp
 lab_photos/
 preview-dashboard.html
 
+# tools/start.sh runtime
+.lab_token
+.panel.log
+.tunnel.log
+
 # Android build output
 .gradle/
 build/
