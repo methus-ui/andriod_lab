@@ -577,7 +577,11 @@ def main():
               + ", ".join(STORE["devices"].keys()))
         return
 
-    TOKEN = "" if a.open_panel else (a.token or secrets.token_urlsafe(12))
+    # a systemd unit passes the password through the environment so it never shows
+    # up in `ps aux` / shell history
+    TOKEN = ("" if a.open_panel else
+             (a.token or os.environ.get("LAB_PANEL_PASSWORD") or
+              secrets.token_urlsafe(12)))
     load()
 
     print("┌─ LAB PANEL ─────────────────────────────────────────────")

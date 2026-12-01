@@ -1,0 +1,25 @@
+# /etc/systemd/system/lab-panel.service
+# Always-on panel. Password comes from /etc/lab-panel.env so it is not visible in
+# `ps aux`, and the listener stays on loopback: only the reverse proxy talks to it.
+[Unit]
+Description=Lab panel (always on)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=lab
+Group=lab
+WorkingDirectory=/opt/lab
+EnvironmentFile=/etc/lab-panel.env
+ExecStart=/usr/bin/python3 /opt/lab/panel.py --host 127.0.0.1 --port 8000
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/opt/lab
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,12 @@
+# Appended to /etc/caddy/Caddyfile by deploy/install.sh.
+# Caddy gets and renews the Let's Encrypt certificate itself — no tunnel, no
+# Cloudflare proxy, nothing to keep running on your laptop.
+lab.example.com {
+	encode gzip
+	reverse_proxy 127.0.0.1:8000
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+	}
+}
