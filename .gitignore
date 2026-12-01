@@ -12,5 +12,9 @@ local.properties
 *.iml
 .idea/
 
+# Python
+__pycache__/
+*.pyc
+
 # macOS / editors
 .DS_Store

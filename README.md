@@ -4,6 +4,9 @@ A self-hosted collector: your phone uploads its contacts, SMS, call log, photo
 thumbnails, installed apps and device facts to a panel **you** run. Built to study
 what a sideloaded app can take, with the OS-level controls left visible on purpose.
 
+**New here?** → [`docs/SETUP-VM-THEN-PHONE.md`](docs/SETUP-VM-THEN-PHONE.md) walks you
+through a disposable Android VM first, then your real phone.
+
 **Scope, non-negotiable:** only a phone you own, only a panel you run. Installing
 this on anyone else's device is a criminal offence — India IT Act 2000 §66 / §66C /
 §66D, and equivalents everywhere. There is no "but it was a test" defence.
@@ -52,19 +55,41 @@ python3 panel.py --token pick-a-long-secret
 
 Open <http://127.0.0.1:8000>, paste the token once — it is remembered in your browser.
 
+### Devices are kept forever
+
+Every upload carries `X-Device-Id` / `X-Device-Label`, so a phone, an emulator and a
+VM each get their **own** slot instead of overwriting one shared bucket. Devices live
+in `lab_data.json` with **no expiry and no idle pruning** — a phone that goes quiet for
+two months is still listed, with `last seen: 2 months ago`.
+
+The identity is derived from `ANDROID_ID`, which is stable per app-signing-key on a
+device, so uninstalling and reinstalling the same APK next week shows up as the **same
+device**, not a new one.
+
+The only way a device leaves is the **Forget** button (or `python3 panel.py --forget
+<device-id>`), and it re-registers on its next sync. A device's freshness is labelled
+**live** (<2 h), **N hours ago** (stale — asleep or offline) or **N days ago** (gone,
+or the panel URL/token changed).
+
+> Run `panel.py` from the same directory every time. `lab_data.json` lives in the
+> working directory, so starting it somewhere else looks exactly like "all my devices
+> vanished".
+
 ### What the dashboard gives you
 
-Eight sheets down the left (top bar on a phone):
+Nine sheets down the left (top bar on a phone), plus a device picker that scopes
+everything to one device:
 
 | Sheet | Contents |
 |---|---|
-| **Overview** | stat cards, device summary, newest photos, latest messages |
+| **Overview** | stat cards, device summary, newest photos, latest messages, and a card per device when you have more than one |
 | **Photos** | thumbnail grid, lazy-loaded, click for full size + EXIF/GPS detail |
 | **SMS** | full inbox, searchable |
 | **Contacts** | name + number |
 | **Calls** | number, name, in/out/missed tag, duration |
 | **Apps** | installed packages, user vs system |
 | **Device** | 30+ fields: model, Android, patch level, Android ID, battery, carrier, storage |
+| **All devices** | first/last seen, per-device counts, Open and Forget |
 | **Access** | last 100 requests to the panel, with client IP and status |
 
 Speed comes from three things: each sheet fetches only its own rows; photos are served
@@ -390,10 +415,19 @@ app/src/main/java/com/lab/ctrl/
   DeviceCollector.kt   build/device facts, no permissions needed
   Config.kt            panel URL + token stored on the device
   Http.kt              POST with token, real error reporting
-panel.py                        receiver + 8-sheet dashboard, token auth
+panel.py                        server: multi-device store, token auth, JSON API
+static/index.html               the dashboard UI (served at /)
+docs/SETUP-VM-THEN-PHONE.md     tutorial: VM first, then your phone
 cloudflared/config.yml.example  named-tunnel config template for your domain
 tools/cloudflare-setup.sh       creates the tunnel + config + DNS record
+tools/test_panel.py             smoke test: multi-device, persistence, migration
 tools/set_gps_exif.py           lab image metadata helper (GPS in a JPEG)
+```
+
+Verify the panel without a phone:
+
+```bash
+python3 tools/test_panel.py     # 27 checks, stdlib only, runs in a temp dir
 ```
 
 Legal note, once more: your phone, your panel, your network. Keep it that way.

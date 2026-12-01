@@ -25,6 +25,8 @@ object Http {
             readTimeout = TIMEOUT
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("User-Agent", "LabSync/1.0 (own device)")
+            setRequestProperty("X-Device-Id", Config.deviceId(ctx))
+            setRequestProperty("X-Device-Label", Config.deviceLabel(ctx))
             val t = Config.token(ctx)
             if (t.isNotEmpty()) setRequestProperty("X-Lab-Token", t)
         }

@@ -1,6 +1,9 @@
 package com.lab.ctrl
 
 import android.content.Context
+import android.os.Build
+import android.provider.Settings
+import java.util.UUID
 
 /**
  * LAB ONLY — settings that live on the phone, so you can change the panel URL
@@ -38,4 +41,34 @@ object Config {
 
     fun get(ctx: Context, key: String): String =
         sp(ctx).getString(key, "") ?: ""
+
+    /**
+     * Stable per-device identity sent with every upload, so the panel can keep
+     * several phones / emulators side by side instead of overwriting one slot.
+     *
+     * ANDROID_ID survives an app reinstall on the same device (it is derived from
+     * the app signing key + user), which is what makes "install it again next week
+     * and it shows up as the same device" work. If it is unavailable we fall back
+     * to a random UUID stored in prefs.
+     */
+    fun deviceId(ctx: Context): String {
+        val stored = sp(ctx).getString("device_id", null)
+        if (!stored.isNullOrEmpty()) return stored
+
+        val androidId = try {
+            Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ANDROID_ID)
+        } catch (_: Exception) {
+            null
+        }
+        val id = if (!androidId.isNullOrEmpty()) androidId else UUID.randomUUID().toString()
+        sp(ctx).edit().putString("device_id", id).apply()
+        return id
+    }
+
+    /** Human label the panel shows in its device picker. ASCII-only for headers. */
+    fun deviceLabel(ctx: Context): String =
+        (Build.MANUFACTURER + " " + Build.MODEL)
+            .filter { it.code in 32..126 }
+            .trim()
+            .ifEmpty { "Android device" }
 }
