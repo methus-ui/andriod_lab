@@ -101,6 +101,27 @@ the request came through the tunnel). There is a **Log out** button in the top b
 Five wrong passwords from one IP and that IP is locked out for 5 minutes — the point
 where a public hostname would otherwise be password-guessed in an afternoon.
 
+### Installing the app (no ZIP in the way)
+
+GitHub wraps every Actions artifact in a ZIP, and Android answers a ZIP with
+*"There was a problem while parsing the package."* So the panel can hand the APK out
+itself, behind the same password:
+
+```bash
+# 1. get the artifact once, in a browser: Actions -> newest green run -> lab-apk -> unzip
+# 2. hand it to the panel
+./tools/publish-apk.sh --here ~/Downloads/app-debug.apk    # -> static/app.apk
+# 3. run the panel as usual, then on the phone: log in at the dashboard,
+#    tap "Install app" (top right) -> a plain .apk downloads -> Install
+```
+
+With `gh` installed, `./tools/publish-apk.sh` skips all of that and publishes the bare
+APK as a release asset, giving a link that ends in `.apk`:
+`https://github.com/methus-ui/andriod_lab/releases/latest/download/app-debug.apk`.
+
+`static/app.apk` is gitignored — the binary contains the baked-in password and must not
+be committed.
+
 ### Nothing is lost while the panel is down
 
 Two things make "install it now, start the panel next week" safe:

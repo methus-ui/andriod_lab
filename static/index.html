@@ -216,6 +216,8 @@ tbody tr:hover td{background:var(--card)}
         <span>⌕</span><input id="q" placeholder="search…" autocomplete="off">
       </div>
       <button class="btn" id="refresh">Refresh</button>
+      <a class="btn lock" id="getapp" href="/app.apk" hidden
+         title="download the APK and install it on the phone">Install app</a>
       <a class="btn lock" href="/logout" title="forget the password on this browser">Log out</a>
       <button class="btn" id="tokBtn" title="change token">🔑</button>
     </div>
@@ -732,6 +734,12 @@ $('q').oninput = (e) => {
   }, 250);
 };
 $('refresh').onclick = () => { loadDevices().then(() => openSheet(S.sheet)); };
+
+/* offer the APK only when the panel is actually serving one */
+fetch('/healthz', { cache: 'no-store' })
+  .then(r => r.json())
+  .then(h => { if (h && h.apk) $('getapp').hidden = false; })
+  .catch(() => {});
 
 boot();
 </script>

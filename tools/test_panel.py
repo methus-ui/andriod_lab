@@ -91,10 +91,12 @@ def no_redirect(port, method, path, body=None, headers=None):
     return r.status, hdrs, data
 
 
-def start(port, cwd):
+def start(port, cwd, extra_env=None):
+    env = dict(os.environ)
+    env.update(extra_env or {})
     p = subprocess.Popen(
         [sys.executable, PANEL, "--port", str(port), "--token", TOKEN],
-        cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     for _ in range(100):
         try:
             code, _, _ = call(port, "/healthz", token=None)
@@ -244,6 +246,37 @@ def main():
         _, keptc = j(port, "/api/contacts?device=devBBB")
         check("re-sending contacts does not duplicate them",
               len(keptc["rows"]) == 1, len(keptc["rows"]))
+
+        # ---- the panel hands out the APK itself (no artifact ZIP on the phone)
+        code, hdrs, _ = no_redirect(port, "GET", "/app.apk")
+        check("apk needs the password (browser gets the login form)",
+              code == 302 and "/login" in hdrs.get("location", ""), code)
+        hz = json.loads(call(port, "/healthz", token=None)[1])
+        check("healthz says there is no apk yet", hz["apk"] is False, hz)
+        code, _, _ = call(port, "/app.apk")
+        check("missing apk is a 404, not a crash", code == 404, code)
+
+        apkfile = os.path.join(tmp, "fake.apk")
+        with open(apkfile, "wb") as fh:
+            fh.write(b"PK\x03\x04" + b"lab" * 400)
+        aport = free_port()
+        p2 = start(aport, tmp, extra_env={"LAB_APK": apkfile})
+        try:
+            hz2 = json.loads(call(aport, "/healthz", token=None)[1])
+            check("healthz advertises the apk", hz2["apk"] is True, hz2)
+            code, body, hdrs = call(aport, "/app.apk")
+            check("apk downloads as an android package",
+                  code == 200 and "vnd.android.package-archive" in hdrs.get("Content-Type", ""),
+                  hdrs.get("Content-Type"))
+            check("apk is sent as an attachment",
+                  "attachment" in hdrs.get("Content-Disposition", ""),
+                  hdrs.get("Content-Disposition"))
+            check("apk bytes are intact", body[:2] == b"PK" and len(body) == 1204, len(body))
+            code, _, _ = no_redirect(aport, "GET", "/app.apk")
+            check("apk still needs the password",
+                  code == 302, code)
+        finally:
+            stop(p2)
 
         # ---- brute force gets locked out (last login test: it bans 127.0.0.1) ---
         for _ in range(5):

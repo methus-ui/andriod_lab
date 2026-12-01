@@ -41,6 +41,15 @@ done
 cp "$REPO/panel.py" "$DEST/panel.py"
 rm -rf "$DEST/static"
 cp -r "$REPO/static" "$DEST/static"
+
+# if the repo has an APK lying around, keep serving it after the update
+for cand in "$REPO/static/app.apk" "$REPO/app-debug.apk"; do
+    if [ -f "$cand" ]; then
+        cp -f "$cand" "$DEST/static/app.apk"
+        echo "serving the APK at /app.apk (from $cand)"
+        break
+    fi
+done
 chown -R lab:lab "$DEST"
 
 say "2. password"

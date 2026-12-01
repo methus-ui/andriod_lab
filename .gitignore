@@ -23,3 +23,7 @@ __pycache__/
 
 # macOS / editors
 .DS_Store
+
+# the APK handed out by the panel (tools/publish-apk.sh --here)
+static/app.apk
+app-debug.apk

@@ -27,6 +27,7 @@ Browser endpoints (GET, need the token):
   /api/access       last 100 requests with client IP
   /api/rev          {"rev": N} — tiny, for cheap polling
   /healthz          no token — for tunnel / uptime checks
+  /app.apk          the APK to install (needs the password, like everything else)
 
 SECURITY: token on every request; 250 ms brake on bad tokens. Put it on loopback,
 or behind Cloudflare Tunnel with a long token.
@@ -47,6 +48,25 @@ MAX_BODY = 16 * 1024 * 1024
 PHOTO_DIR = "lab_photos"
 DATA_FILE = "lab_data.json"
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "index.html")
+BASE = os.path.dirname(os.path.abspath(__file__))
+APK_NAMES = ("static/app.apk", "app-debug.apk", "app.apk")
+
+
+def apk_path():
+    """The APK this panel hands out, or None.
+
+    Serving it here means the phone never has to deal with a GitHub artifact ZIP —
+    the one thing Android refuses with "There was a problem while parsing the
+    package". It also keeps the APK behind the password: the binary contains the
+    baked-in token, so it should not be a public link."""
+    env = os.environ.get("LAB_APK")
+    if env and os.path.isfile(env):
+        return env
+    for name in APK_NAMES:
+        f = os.path.join(BASE, name)
+        if os.path.isfile(f):
+            return f
+    return None
 
 LISTS = ("contacts", "sms", "calllog", "photos", "apps")
 SCALARS = ("device",)
@@ -369,7 +389,8 @@ class H(BaseHTTPRequestHandler):
         p, qs = u.path, parse_qs(u.query)
 
         if p == "/healthz":
-            return self._json({"ok": True, "service": "lab-panel"}) 
+            return self._json({"ok": True, "service": "lab-panel",
+                               "apk": apk_path() is not None})
         if p == "/favicon.ico":
             return self._send(204, b"", "image/x-icon")
 
@@ -387,7 +408,7 @@ class H(BaseHTTPRequestHandler):
 
         if not self._authed():
             # a browser asking for a page gets the form, an API call gets JSON
-            if p in ("/", "/index.html") or p.startswith("/photo/"):
+            if p in ("/", "/index.html", "/app.apk") or p.startswith("/photo/"):
                 return self._send(302, "", "text/plain", {"Location": "/login"})
             return self._json({"ok": False, "error": "bad or missing token"}, 401)
 
@@ -396,6 +417,22 @@ class H(BaseHTTPRequestHandler):
 
         if p == "/":
             return self._send(200, DASH, "text/html; charset=utf-8", cookie)
+
+        if p == "/app.apk":
+            f = apk_path()
+            if not f:
+                return self._json({"ok": False, "error": "no apk here",
+                                   "hint": "copy app-debug.apk next to panel.py "
+                                           "(tools/publish-apk.sh --here)"}, 404)
+            try:
+                with open(f, "rb") as fh:
+                    data = fh.read()
+            except Exception as e:
+                return self._json({"ok": False, "error": str(e)}, 500)
+            return self._send(200, data, "application/vnd.android.package-archive", {
+                "Content-Disposition": 'attachment; filename="app-debug.apk"',
+                "X-Content-Type-Options": "nosniff",
+            })
 
         if p == "/api/rev":
             with LOCK:
