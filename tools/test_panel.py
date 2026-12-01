@@ -163,6 +163,26 @@ def main():
         check("server hides python version", headers.get("Server") == "LabPanel",
               headers.get("Server"))
 
+        # ---- incremental photo batches accumulate (regression: the bucket used to
+        #      be replaced, so only the newest 20 photos ever survived)
+        post(port, "/api/photos", [{"name": "b.jpg", "bytes": 9, "taken": 9, "added": 9,
+                                    "w": 2, "h": 2, "lat": 0, "lon": 0, "path": "DCIM/",
+                                    "thumb": base64.b64encode(
+                                        b"\xff\xd8\xff\xee").decode()}], "devAAA", "Pixel 7")
+        _, phb = j(port, "/api/photos?device=devAAA")
+        names = [r["name"] for r in phb["rows"]]
+        check("second photo batch is added, not replacing", names == ["b.jpg", "a.jpg"], names)
+        check("photos sorted newest first",
+              [r["added"] for r in phb["rows"]] == [9, 5], [r["added"] for r in phb["rows"]])
+
+        post(port, "/api/photos", [{"name": "a.jpg", "bytes": 4, "taken": 5, "added": 5,
+                                    "w": 1, "h": 1, "lat": 32.7, "lon": 74.8, "path": "DCIM/",
+                                    "thumb": base64.b64encode(
+                                        b"\xff\xd8\xff\xd9").decode()}], "devAAA", "Pixel 7")
+        _, phc = j(port, "/api/photos?device=devAAA")
+        check("re-sending a known photo does not duplicate it",
+              len(phc["rows"]) == 2, len(phc["rows"]))
+
         # ---- search
         _, r = j(port, "/api/sms?device=devBBB&q=two")
         check("server-side search", r["matched"] == 1 and r["total"] == 2, r["matched"])

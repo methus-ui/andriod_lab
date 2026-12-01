@@ -425,6 +425,16 @@ class H(BaseHTTPRequestHandler):
 
         with LOCK:
             dev = get_device(dev_id, label)
+            if name == "photos":
+                # Photos arrive incrementally (the phone sends what is new since its
+                # cursor), so replacing the bucket threw away every earlier batch.
+                # Union by content hash instead, newest first.
+                merged = {p["id"]: p for p in (dev["data"].get("photos") or [])
+                          if isinstance(p, dict) and p.get("id")}
+                for p in payload:
+                    merged[p["id"]] = p
+                payload = sorted(merged.values(),
+                                 key=lambda p: (p.get("added") or 0), reverse=True)
             dev["data"][name] = payload
             dev["counts"][name] = len(payload) if isinstance(payload, list) else 1
             dev["last_seen"] = now_iso()
