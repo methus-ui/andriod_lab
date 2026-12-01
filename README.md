@@ -119,6 +119,20 @@ With `gh` installed, `./tools/publish-apk.sh` skips all of that and publishes th
 APK as a release asset, giving a link that ends in `.apk`:
 `https://github.com/methus-ui/andriod_lab/releases/latest/download/app-debug.apk`.
 
+**Play Protect will block the install.** *"App blocked to protect your device"* is the
+scan reacting to a debug-signed APK that asks for SMS, contacts and call log — expected
+for a fresh side-load, not a broken file. Pick one:
+
+| What you see | What to do |
+|---|---|
+| A dialog with **More details** | tap it, then **Install anyway** |
+| Only **OK** / **Got it**, no way through | Play Store → avatar → **Play Protect** → gear → turn off *Scan apps with Play Protect* → install → turn it back on |
+| You have `adb` | `adb install -r app-debug.apk` — no prompt at all |
+| Nothing works | turn on airplane mode, install, then turn it off |
+
+Afterwards Play Protect may offer to *remove* it on a later scan: choose **Ignore / Keep**.
+Do not leave the scanner off in general, only for the length of the install.
+
 `static/app.apk` is gitignored — the binary contains the baked-in password and must not
 be committed.
 
