@@ -24,6 +24,22 @@ fails, the problem is in *that* step, not the next one.
 
 Not needed: Android Studio, a Google account, a SIM card, or a rooted host.
 
+**The app has no settings screen.** The panel URL and token are compiled into the APK
+when it is built (README §1), so on the device there is exactly one button — *Allow
+access & start* — and the Android permission dialogs. Nothing to type, ever.
+
+That means one decision before you start: **the URL you bake in has to already work**
+from the device. Two ways to do it:
+
+| | Build | Panel address | Use it when |
+|---|---|---|---|
+| **A. public URL** (recommended) | build with `LAB_PANEL_URL=https://lab.yourdomain.com` | your Cloudflare domain | you own a domain — the same APK works in the VM *and* on the phone |
+| **B. local only** | build with no secrets | `http://10.0.2.2:8000` in the dev settings screen | you just want to see it work in the VM first, before buying/configuring a domain |
+
+The rest of this guide assumes **A**. Where B behaves differently, it says so.
+
+Build the APK before you start — README §1. You need `app-debug.apk` in hand by step 3.
+
 ---
 
 ## 1. Start the panel on your computer
@@ -71,13 +87,25 @@ has to face your network.
 ✅ **Checkpoint:** you're on the Android home screen. Tap through the setup
 (skip Google sign-in — this is a lab VM, don't attach an account).
 
-### 2.3 Make the VM reachable from your computer
+### 2.3 Check the VM can reach the panel
 
-In the Android VM, open the browser and load `http://10.0.2.2:8000/healthz`.
+In the Android VM, open the browser and load **the URL that will be baked into the
+APK** — for option A that is `https://lab.yourdomain.com/healthz`, and the tunnel must
+be running for it to answer:
 
-✅ **Checkpoint:** you see `{"ok": true, ...}`. If not:
+```bash
+python3 panel.py --token pick-a-long-secret     # terminal 1
+cloudflared tunnel run lab-panel                # terminal 2
+```
+
+For option B (local only), use `http://10.0.2.2:8000/healthz` instead — VirtualBox NAT
+maps `10.0.2.2` to your computer's loopback, so the panel never has to leave
+`127.0.0.1`.
+
+✅ **Checkpoint:** `{"ok": true, "service": "lab-panel"}`. If not:
+- tunnel not running (option A)
 - panel not running → restart it
-- panel bound to `127.0.0.1` and you used a **Bridged** adapter instead of NAT → switch back to NAT, or start the panel with `--host 0.0.0.0`
+- option B with a **Bridged** adapter instead of NAT → switch back to NAT, or start the panel with `--host 0.0.0.0`
 
 ### 2.4 Turn on ADB over the network
 
@@ -119,6 +147,8 @@ Android 9 doesn't have the Android 13 media permissions, so `READ_EXTERNAL_STORA
 is the one that matters here. Errors saying `Unknown permission` for
 `READ_MEDIA_IMAGES`/`POST_NOTIFICATIONS` are expected and harmless on API 28.
 
+Or skip all of that and just tap **Allow access & start** in the app.
+
 ✅ **Checkpoint:** `adb shell dumpsys package com.lab.ctrl | grep granted=true` shows
 the four permissions.
 
@@ -149,26 +179,31 @@ device info and the photo. An empty SMS sheet is a starting point, not a failure
 
 ---
 
-## 4. Point the app at the panel and sync
+## 4. Tap the one button
 
-In the VM, open the **Lab Sync** app:
+In the VM, open the **Lab Sync** app. Depending on how you built it:
 
-1. **Panel URL:** `http://10.0.2.2:8000`
-2. **Token:** the one from step 1
-3. **Save panel settings**
-4. **Grant permissions** (if you already used `pm grant`, they'll show as granted)
-5. **Sync now**
+**Option A (baked URL)** — the screen is just:
 
-The status box should fill in within a few seconds:
+```
+Lab Sync
+This device is already set up. Tap the button, allow access,
+and it starts sending to the lab panel.
+
+                  [ Allow access & start ]
+```
+
+Tap it, accept the permission dialogs, and it runs. If you already used `pm grant`,
+it starts by itself the moment you open it — zero taps.
+
+**Option B (dev build)** — the same button, plus a small block at the bottom where you
+paste `http://10.0.2.2:8000` and the token, then **Save (dev only)**.
+
+The status line under the button reports every collector separately:
 
 ```
 Last run: 14:02:11  (6 ok, 0 failed)
-device: 1 ok
-apps: 214 ok
-contacts: 1 ok
-sms: 1 ok
-calllog: 0 ok
-photos: 1 ok
+device: 1 ok · apps: 214 ok · contacts: 1 ok · sms: 1 ok · calllog: 0 ok · photos: 1 ok
 ```
 
 ✅ **Checkpoint:** the panel (on your computer) now shows a device named
@@ -176,8 +211,8 @@ photos: 1 ok
 **Photos** sheet and click the tile — you should see `GPS in EXIF: 32.73330, 74.86670`
 underneath a photo the VM never took.
 
-If the run shows failures, the status box names the reason (`HTTP 401` = token,
-`HTTP 404` = old panel, timeouts = wrong URL).
+If the status line shows failures, it names the reason (`HTTP 401` = token,
+`HTTP 404` = old panel, timeouts = wrong URL or tunnel down).
 
 **This VM is now a permanent entry in your panel.** Leave it there. In the next
 section your phone becomes a *second* device next to it — that is the whole point of
@@ -190,11 +225,12 @@ the multi-device change.
 What's different from the VM: it's on mobile data (not your LAN), Android will try to
 kill the service in the background, and every meaningful permission is a real dialog.
 
-### 5.1 Give the panel a public HTTPS address
+### 5.1 Make sure the baked URL is the one that is running
 
-A phone on mobile data cannot reach `127.0.0.1` or `10.0.2.2`. Use your own Cloudflare
-domain (see README §3B) — this is also what makes the app **still work next week**,
-which is your "install it days later and it should still show up" requirement:
+A phone on mobile data cannot reach `127.0.0.1` or `10.0.2.2`. The URL inside the APK
+must be a public one — your Cloudflare domain (README §3B), which is also what makes
+the app **still work next week**, your "install it days later and it should still show
+up" requirement:
 
 ```bash
 python3 panel.py --token pick-a-long-secret        # terminal 1, stays on 127.0.0.1
@@ -231,17 +267,22 @@ adb shell pm grant com.lab.ctrl android.permission.POST_NOTIFICATIONS
 adb shell dumpsys deviceidle whitelist +com.lab.ctrl
 ```
 
-### 5.3 Configure and sync
+### 5.3 Install and tap the button
 
-Open **Lab Sync** on the phone:
+1. Install the **same APK** you used in the VM (or a fresh build — the URL is baked in,
+   so both devices talk to the same panel)
+2. Open **Lab Sync** → **Allow access & start** → accept the dialogs
 
-1. **Panel URL:** `https://lab.yourdomain.com`
-2. **Token:** same token
-3. **Save panel settings** → **Sync now**
+Nothing else. If the grants came from `pm grant`, it starts on its own.
 
 ✅ **Checkpoint:** the panel's device picker now lists **two** devices — your phone
 and the VirtualBox VM. Both keep their own data. Switching between them in the
 left-hand dropdown is how you compare a clean VM against a real phone.
+
+> If the phone shows `HTTP 401`, the token baked into the APK is not the one the panel
+> is currently running. Restart the panel with that same token (or rebuild with the new
+> one). If it shows timeouts, the tunnel is down or the baked URL is stale — rebuild
+> after fixing it.
 
 ### 5.4 Battery and OEM quirks
 
@@ -335,19 +376,20 @@ looks exactly like "all my devices vanished".
 ## 8. The whole thing as a checklist
 
 ```
-[ ] panel.py running, token copied
+[ ] APK built with LAB_PANEL_URL + LAB_PANEL_TOKEN secrets (README §1)
+[ ] panel.py running, token matches the one baked into the APK
+[ ] named tunnel up (option A): https://lab.yourdomain.com/healthz
 [ ] VM created, Android-x86 installed, NAT adapter
-[ ] VM browser reaches http://10.0.2.2:8000/healthz
+[ ] VM browser reaches the baked URL /healthz
 [ ] adb connect 10.0.2.15:5555  → device
 [ ] adb install -r app-debug.apk
-[ ] 4 × pm grant
+[ ] 4 × pm grant   (or just tap the button)
 [ ] seeded 1 SMS + 1 photo + 1 contact
-[ ] app: URL + token + Save + Sync now
+[ ] app: tap "Allow access & start"
 [ ] panel shows "innotek GmbH VirtualBox" with data   ← VM done
-[ ] named tunnel up: https://lab.yourdomain.com/healthz
 [ ] phone: USB debugging, adb install, 4-6 × pm grant, deviceidle whitelist
 [ ] phone: OEM battery setting
-[ ] app on phone: URL + token + Save + Sync now
+[ ] app on phone: tap "Allow access & start"   (no URL, no token)
 [ ] panel shows TWO devices, each with its own data
 [ ] leave it a week; both devices still listed with last-seen times
 ```

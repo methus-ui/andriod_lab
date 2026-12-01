@@ -136,14 +136,15 @@ fi
 cat <<BOX
 
   ┌──────────────────────────────────────────────────────────────────────┐
-  │  ON THE PHONE, IN THE "Lab Sync" APP                                 │
+  │  BAKE THESE INTO THE APK (README section 1) — not typed into the app │
   └──────────────────────────────────────────────────────────────────────┘
 
      Panel URL   ${URL:-http://127.0.0.1:$PORT (this machine only)}
 
      Token       $TOKEN
 
-  Tap Save panel settings → Grant permissions → Sync now.
+  On the phone the app asks for nothing: tap "Allow access & start",
+  accept the Android permission dialogs, done.
 
   Check from the phone's browser first, ${CHECK_HINT}:
      ${URL:-http://127.0.0.1:$PORT}/healthz     → should print {"ok": true, ...}
@@ -154,10 +155,15 @@ BOX
 
 case "$MODE" in
   tunnel) echo "  NOTE: a quick tunnel gets a NEW random URL every time you restart."
-          echo "        Use --named <your.domain> for a URL that stays put."
+          echo "        A URL baked into the APK cannot change without a rebuild, so"
+          echo "        use --named <your.domain> for anything you keep installed."
           echo "        Logs: $PANEL_LOG  $TUNNEL_LOG"
           echo ;;
-  named)  echo "  Named tunnel: this URL is stable across restarts. Logs: $TUNNEL_LOG" ; echo ;;
+  named)  echo "  This URL is stable. Bake it into the APK once (README section 1):"
+          echo "     LAB_PANEL_URL=$URL"
+          echo "     LAB_PANEL_TOKEN=$TOKEN"
+          echo "  ...as GitHub repository secrets, and the phone needs zero setup."
+          echo "  Logs: $TUNNEL_LOG" ; echo ;;
   lan)    echo "  LAN mode: the panel is bound to 0.0.0.0. Only devices on this Wi-Fi"
           echo "  can reach it. Ctrl-C when you are done." ; echo ;;
   local)  echo "  Local only: the phone cannot reach this. Use a tunnel for mobile data." ; echo ;;

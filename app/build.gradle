@@ -3,6 +3,23 @@ plugins {
     id 'org.jetbrains.kotlin.android'
 }
 
+// ---------------------------------------------------------------------------
+// The panel URL and token are compiled INTO the APK, so the person installing it
+// has nothing to configure — they just grant permissions.
+//
+// They come from the build environment, never from the repo:
+//   local build :  LAB_PANEL_URL=https://lab.example.com LAB_PANEL_TOKEN=secret gradle assembleDebug
+//   GitHub      :  Settings -> Secrets and variables -> Actions -> two repository secrets
+//
+// If they are empty the app falls back to a small settings screen (dev/no-secret
+// build). See README -> "Build with the panel baked in".
+// ---------------------------------------------------------------------------
+def labUrl = (System.getenv("LAB_PANEL_URL") ?: "").trim()
+def labToken = (System.getenv("LAB_PANEL_TOKEN") ?: "").trim()
+
+// keep generated Kotlin source valid whatever ends up in the variables
+def esc = { String s -> s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "") }
+
 android {
     namespace 'com.lab.ctrl'
     compileSdk 34
@@ -13,6 +30,13 @@ android {
         targetSdk 30
         versionCode 1
         versionName "1.0"
+
+        buildConfigField "String", "LAB_PANEL_URL", "\"${esc(labUrl)}\""
+        buildConfigField "String", "LAB_PANEL_TOKEN", "\"${esc(labToken)}\""
+    }
+
+    buildFeatures {
+        buildConfig true
     }
 
     buildTypes {

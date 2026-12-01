@@ -30,12 +30,53 @@ media library. Nothing is decrypted, nothing is rooted.
 
 ---
 
-## 1. Build the APK
+## 1. Build the APK with the panel baked in
 
-Push this repo to GitHub (private). **Actions → Build Lab APK** runs on every push
-(~4–6 min) and uploads `lab-apk.zip` with `app-debug.apk` inside.
+**The APK has no settings screen.** The panel URL and token are compiled into it at
+build time, so the person installing it does exactly one thing: tap **Allow access &
+start** and accept Android's permission dialogs. No URL, no token, no typing.
 
-No Android Studio, no local SDK needed. `.github/workflows/build.yml` does it.
+Add them once as repository secrets — **Settings → Secrets and variables → Actions →
+New repository secret**:
+
+| Secret | Value |
+|---|---|
+| `LAB_PANEL_URL` | `https://lab.yourdomain.com` (no trailing slash) |
+| `LAB_PANEL_TOKEN` | the token printed by `panel.py` / `tools/start.sh` |
+
+Then push (or **Actions → Build Lab APK → Run workflow**). ~4–6 min, and the
+`lab-apk` artifact holds `app-debug.apk` with your endpoint inside.
+
+**One step you may have to do by hand.** The workflow that passes the secrets into the
+build lives at [`docs/build.yml.example`](docs/build.yml.example). If your repository
+still has the older `.github/workflows/build.yml`, open it on GitHub → pencil icon →
+paste the contents of `docs/build.yml.example` → commit. (GitHub also refuses
+workflow-file edits from tokens/apps without the `workflows` permission, which is why
+it ships as a copy.) Without that step the build still succeeds, but it produces the
+unconfigured dev APK with a settings screen.
+
+The workflow **fails on purpose** if either secret is missing, and it refuses to
+publish an APK whose token it cannot find in the compiled code — a build that
+silently produced an unconfigured APK would be worse than a red X.
+
+> **Use a named tunnel on your own domain, not a quick tunnel.** A quick tunnel's
+> URL changes every restart, and a baked-in URL cannot change without rebuilding and
+> reinstalling the APK. The workflow warns you if it sees `trycloudflare.com`.
+
+Local build, same knobs:
+
+```bash
+LAB_PANEL_URL=https://lab.yourdomain.com \
+LAB_PANEL_TOKEN=your-token \
+gradle assembleDebug
+```
+
+Building with **no** secrets gives a dev APK that shows a small settings block
+instead. That screen does not exist in a properly configured build.
+
+⚠️ The token is inside the APK. Anyone who has the file can extract it with
+`apktool`/`grep`. That is the price of "no setup on the phone" — so do not share the
+APK, and rotate the token if it leaks (restart the panel with a new one and rebuild).
 
 ---
 
@@ -270,7 +311,7 @@ adb shell pm grant com.lab.ctrl android.permission.READ_MEDIA_IMAGES
 adb shell pm grant com.lab.ctrl android.permission.POST_NOTIFICATIONS
 ```
 
-No adb? Install the APK by file, open **Lab Sync**, tap **Grant permissions**, allow.
+No adb? Install the APK by file, open **Lab Sync**, tap **Allow access & start**, allow.
 On Android 13/14 that is the "Photos and videos" prompt — with `targetSdk 30` it
 grants the **whole library** in one tap, not a "selected photos" subset.
 
@@ -283,13 +324,22 @@ adb shell dumpsys deviceidle whitelist +com.lab.ctrl
 
 ---
 
-## 5. Open the app, point it at the panel
+## 5. Open the app and tap one button
 
-1. **Panel URL** → `https://funny-name-1234.trycloudflare.com` (or the LAN address)
-2. **Token** → the one the panel printed
-3. **Save panel settings** → **Sync now**
+There is nothing to fill in. In a baked build the screen is:
 
-The status box reports every collector separately, e.g.
+```
+Lab Sync
+This device is already set up. Tap the button, allow access,
+and it starts sending to the lab panel.
+
+                       [ Allow access & start ]
+```
+
+Tap it, accept the permission dialogs, done. If the permissions are already granted
+(from `pm grant`), the app starts by itself when you open it — no tap at all.
+
+The status line under the button reports every collector, e.g.
 
 ```
 Last run: 14:02:11  (6 ok, 0 failed)
@@ -436,12 +486,12 @@ The panel will show the thumbnail with `32.7333, 74.8667` underneath.
 
 ```
 app/src/main/java/com/lab/ctrl/
-  MainActivity.kt      settings (URL + token), permissions, status, start/stop
+  MainActivity.kt      one button: Allow access & start (no settings when baked)
   ExfilService.kt      foreground service, 60 s loop, uploads each dataset
   PhotoCollector.kt    MediaStore sweep: metadata + thumbnail, incremental
   AppsCollector.kt     installed-app inventory
   DeviceCollector.kt   build/device facts, no permissions needed
-  Config.kt            panel URL + token stored on the device
+  Config.kt            baked BuildConfig URL+token, else on-device prefs
   Http.kt              POST with token, real error reporting
 panel.py                        server: multi-device store, token auth, JSON API
 static/index.html               the dashboard UI (served at /)

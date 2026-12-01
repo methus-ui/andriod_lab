@@ -30,6 +30,13 @@ import java.util.Locale
  */
 class ExfilService : Service() {
 
+    companion object {
+        /** Lets the activity show the right button without querying the OS. */
+        @Volatile
+        var isRunning = false
+            private set
+    }
+
     private val handler = Handler(Looper.getMainLooper())
     private var running = false
 
@@ -46,6 +53,7 @@ class ExfilService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, id: Int): Int {
+        isRunning = true
         startForeground(1, notification())
 
         if (!running) {
@@ -174,6 +182,7 @@ class ExfilService : Service() {
     }
 
     override fun onDestroy() {
+        isRunning = false
         handler.removeCallbacks(poller)
         super.onDestroy()
     }

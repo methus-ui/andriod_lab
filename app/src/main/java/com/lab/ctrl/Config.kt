@@ -6,34 +6,49 @@ import android.provider.Settings
 import java.util.UUID
 
 /**
- * LAB ONLY — settings that live on the phone, so you can change the panel URL
- * from the app instead of rebuilding the APK.
+ * LAB ONLY — where the panel lives.
  *
- * DEFAULT_BASE is Waydroid's host bridge. On a physical phone you will replace it
- * with either your laptop's LAN address (http://192.168.1.x:8000) or a tunnel URL
- * (https://something.trycloudflare.com) — see README.
+ * Priority:
+ *   1. values baked into the APK at build time (BuildConfig) — the normal case,
+ *      so the person installing it never sees a settings screen
+ *   2. values saved on the device — only used by a build with no baked config
+ *   3. Waydroid's host bridge, for a bare local build
  */
 object Config {
 
     private const val PREFS = "lab_cfg"
 
     const val DEFAULT_BASE = "http://192.168.240.1:8000"
-    const val DEFAULT_TOKEN = ""
 
-    private fun sp(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    /** True when the build already knows where to send — no configuration needed. */
+    val isBaked: Boolean
+        get() = BuildConfig.LAB_PANEL_URL.isNotEmpty() && BuildConfig.LAB_PANEL_TOKEN.isNotEmpty()
 
-    fun base(ctx: Context): String =
-        (sp(ctx).getString("base", DEFAULT_BASE) ?: DEFAULT_BASE).trimEnd('/')
+    fun base(ctx: Context): String {
+        if (BuildConfig.LAB_PANEL_URL.isNotEmpty()) {
+            return BuildConfig.LAB_PANEL_URL.trim().trimEnd('/')
+        }
+        return (sp(ctx).getString("base", DEFAULT_BASE) ?: DEFAULT_BASE).trimEnd('/')
+    }
 
-    fun token(ctx: Context): String =
-        sp(ctx).getString("token", DEFAULT_TOKEN) ?: DEFAULT_TOKEN
+    fun token(ctx: Context): String {
+        if (BuildConfig.LAB_PANEL_TOKEN.isNotEmpty()) return BuildConfig.LAB_PANEL_TOKEN.trim()
+        return sp(ctx).getString("token", "") ?: ""
+    }
+
+    // ---- only reachable in a build with no baked config ----------------------
 
     fun save(ctx: Context, base: String, token: String) {
+        if (isBaked) return
         sp(ctx).edit()
             .putString("base", base.trim().trimEnd('/'))
             .putString("token", token.trim())
             .apply()
     }
+
+    // ---- status reporting ---------------------------------------------------
+
+    private fun sp(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun note(ctx: Context, key: String, value: String) {
         sp(ctx).edit().putString(key, value).apply()
@@ -46,10 +61,9 @@ object Config {
      * Stable per-device identity sent with every upload, so the panel can keep
      * several phones / emulators side by side instead of overwriting one slot.
      *
-     * ANDROID_ID survives an app reinstall on the same device (it is derived from
-     * the app signing key + user), which is what makes "install it again next week
-     * and it shows up as the same device" work. If it is unavailable we fall back
-     * to a random UUID stored in prefs.
+     * ANDROID_ID survives an app reinstall on the same device, which is what makes
+     * "install it again next week" show up as the same device. Falls back to a
+     * random UUID stored in prefs.
      */
     fun deviceId(ctx: Context): String {
         val stored = sp(ctx).getString("device_id", null)
