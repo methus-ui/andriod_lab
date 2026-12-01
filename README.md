@@ -119,6 +119,11 @@ With `gh` installed, `./tools/publish-apk.sh` skips all of that and publishes th
 APK as a release asset, giving a link that ends in `.apk`:
 `https://github.com/methus-ui/andriod_lab/releases/latest/download/app-debug.apk`.
 
+The APK is signed with a stable key in `app/lab-release.p12`, not with the Android
+debug key — debug-signed packages are what Play Protect treats as test artifacts, and a
+debug key changes on every machine so no update could ever install over an old one.
+Keep that file: it is what makes "install the new build over the old one" work.
+
 **Play Protect will block the install.** *"App blocked to protect your device"* is the
 scan reacting to a debug-signed APK that asks for SMS, contacts and call log — expected
 for a fresh side-load, not a broken file. Pick one:
