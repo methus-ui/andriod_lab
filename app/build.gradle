@@ -42,42 +42,30 @@ android {
     // LAB ONLY — the build that goes on the phone is signed with this key, not with
     // the Android debug key. Play Protect treats debug-signed packages as test
     // artifacts ("App blocked to protect your device"), and a debug key changes on
-    // every machine, so updates could never install over an older build.
+    // every machine, so an update could never install over an older build.
     //
-    // The keystore is in the repo on purpose: this app cannot be built anywhere else
-    // without it, and the APK already carries the panel password by design.
-    // Override with LAB_KEYSTORE / LAB_KEYSTORE_PASSWORD / LAB_KEY_ALIAS /
-    // LAB_KEY_PASSWORD if you rotate it.
-    def labStore = file(System.getenv("LAB_KEYSTORE") ?: "lab-release.p12")
-
+    // The keystore is in the repo on purpose: without it the app cannot be rebuilt as
+    // an update anywhere, and the APK already carries the panel password by design.
     signingConfigs {
         lab {
-            if (labStore.exists()) {
-                storeFile labStore
-                storeType "PKCS12"
-                storePassword System.getenv("LAB_KEYSTORE_PASSWORD") ?: "labpanel"
-                keyAlias System.getenv("LAB_KEY_ALIAS") ?: "lab"
-                keyPassword System.getenv("LAB_KEY_PASSWORD") ?: "labpanel"
-            } else {
-                logger.warn("lab-release.p12 is missing — falling back to the debug key")
-            }
+            storeFile file(System.getenv("LAB_KEYSTORE") ?: "lab-release.p12")
+            storeType "PKCS12"
+            storePassword System.getenv("LAB_KEYSTORE_PASSWORD") ?: "labpanel"
+            keyAlias System.getenv("LAB_KEY_ALIAS") ?: "lab"
+            keyPassword System.getenv("LAB_KEY_PASSWORD") ?: "labpanel"
         }
     }
 
     buildTypes {
         debug {
             minifyEnabled false
-            // shipped to the phone: same signing as release, no debuggable flag
-            if (labStore.exists()) {
-                signingConfig signingConfigs.lab
-            }
+            // the APK that goes on the phone: real key, no debuggable flag
+            signingConfig signingConfigs.lab
             debuggable false
         }
         release {
             minifyEnabled false
-            if (labStore.exists()) {
-                signingConfig signingConfigs.lab
-            }
+            signingConfig signingConfigs.lab
         }
     }
 
