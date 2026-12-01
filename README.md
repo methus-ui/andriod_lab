@@ -168,7 +168,58 @@ Nothing is swallowed. Check the panel — it refreshes every 5 s.
 
 ## 6. What the phone shows you (be honest about this)
 
-This is the answer to "can it collect with no warning":
+### At install time
+
+Two different experiences, depending on how the APK arrives:
+
+| How you install | What Android shows |
+|---|---|
+| `adb install -r app-debug.apk` | **Nothing.** ADB counts as a trusted installer — no "unknown sources" toggle, no scan screen. This is why the adb route is in §4. |
+| Tap the APK in Files / Chrome | 1. *"For your security, your phone is not allowed to install unknown apps from this source"* → Settings → **Allow from this source**.<br>2. Play Protect: an **App scan** prompt ("Scan app" / "Install anyway"), or *"Play Protect hasn't seen this app before"*.<br>3. Occasionally **"Unsafe app blocked"** if heuristics fire — usually not for a local debug build, but read the last box below. |
+
+Version notes:
+
+- **Android 8+** — per-source "install unknown apps" permission, as above.
+- **Android 14** — blocks APKs targeting API < 23. Yours targets 30: installs fine.
+- **Android 13/14 "Restricted settings"** — applies to sideloaded **Accessibility** and
+  **Notification listener** apps only. This app has neither component, so the block
+  never triggers.
+- **Android 16 Advanced Protection mode** — blocks sideloading outright. If installs
+  fail on a new phone, that is the reason.
+- **OEM skins** (MIUI/HyperOS, Realme, Vivo, OnePlus) — extra "this app may be risky",
+  auto-start, and battery-optimisation dialogs. Manual step after install:
+  Settings → Apps → Lab Sync → Battery → **Unrestricted**.
+
+### On first launch
+
+One permission sheet, in this order: **Contacts → SMS → Call log → Photos and media
+→ Notifications**. Tap Allow on each, or pre-grant with `pm grant` and see no dialogs
+at all. Then the permanent **"Lab sync running"** notification appears and cannot be
+swiped away.
+
+Nothing is collected before you tap allow, and the service does not start until
+Contacts is granted.
+
+### What Android never shows
+
+No status-bar dot for contacts, SMS or photos — the green dot is camera/microphone
+only. No "this app is reading your messages" banner. No per-access prompt after the
+first grant. That silence is precisely what makes this category hard to spot, and it
+is why the notification and the App info → Permissions page are the two things to
+teach people to check.
+
+### If Play Protect quarantines it later
+
+A debug build has no reputation, and *SMS + contacts + internet + background upload*
+is heuristically close to known spyware, so a periodic Play Protect scan can
+occasionally flag it: you get *"1 harmful app found"* and the app is disabled.
+
+That is a **lab result, not a bug** — it is the defender control doing its job. Note
+it, screenshot it for your report, then either restore the app or turn off Play
+Protect scanning (Play Store → profile → Play Protect → settings) **only on your own
+test phone**, understanding you lose that protection for every other app too.
+
+### What it collects, and what that leaves behind
 
 | Collection | Runtime prompt | Status-bar indicator | Other trace |
 |---|---|---|---|
