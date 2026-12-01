@@ -1,0 +1,20 @@
+# Cloudflare Tunnel config for the lab panel — NAMED tunnel (your own domain).
+#
+# This is the file cloudflared reads. Copy it to where cloudflared looks:
+#   ~/.cloudflared/config.yml          (user service / `cloudflared tunnel run`)
+#   /etc/cloudflared/config.yml        (root service / `cloudflared service install`)
+#
+# Replace the three YAML values below. Get them from:
+#   cloudflared tunnel create lab-panel      -> prints the UUID
+#   cloudflared tunnel route dns lab-panel lab.yourdomain.com
+
+tunnel: 00000000-0000-0000-0000-000000000000
+credentials-file: /home/YOURNAME/.cloudflared/00000000-0000-0000-0000-000000000000.json
+
+ingress:
+  # the phone talks to THIS hostname; cloudflared forwards it to the panel
+  - hostname: lab.yourdomain.com
+    service: http://127.0.0.1:8000
+
+  # catch-all — cloudflared refuses to start without a final rule
+  - service: http_status:404

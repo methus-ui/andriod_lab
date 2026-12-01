@@ -1,0 +1,16 @@
+# Panel runtime output — your collected data. Never commit this.
+lab_data.json
+lab_data.json.tmp
+lab_photos/
+preview-dashboard.html
+
+# Android build output
+.gradle/
+build/
+local.properties
+*.apk
+*.iml
+.idea/
+
+# macOS / editors
+.DS_Store

@@ -42,25 +42,48 @@ No Android Studio, no local SDK needed. `.github/workflows/build.yml` does it.
 python3 panel.py --token pick-a-long-secret
 ```
 
-It prints the URL and the token:
-
 ```
-LAB PANEL      http://127.0.0.1:8000
-TOKEN          pick-a-long-secret
+┌─ LAB PANEL ─────────────────────────────────────────────
+│  local      http://127.0.0.1:8000
+│  token      pick-a-long-secret
+│  the phone needs both the public URL and this token
+└─────────────────────────────────────────────────────────
 ```
 
-Open <http://127.0.0.1:8000>, type the token when asked. It is stored in your browser.
+Open <http://127.0.0.1:8000>, paste the token once — it is remembered in your browser.
 
-The token is **required** — every request must carry `X-Lab-Token`. Without it the
-panel returns 401. (The old version had no auth at all; with a phone on a different
-network, an open panel is not an option.)
+### What the dashboard gives you
+
+Eight sheets down the left (top bar on a phone):
+
+| Sheet | Contents |
+|---|---|
+| **Overview** | stat cards, device summary, newest photos, latest messages |
+| **Photos** | thumbnail grid, lazy-loaded, click for full size + EXIF/GPS detail |
+| **SMS** | full inbox, searchable |
+| **Contacts** | name + number |
+| **Calls** | number, name, in/out/missed tag, duration |
+| **Apps** | installed packages, user vs system |
+| **Device** | 30+ fields: model, Android, patch level, Android ID, battery, carrier, storage |
+| **Access** | last 100 requests to the panel, with client IP and status |
+
+Speed comes from three things: each sheet fetches only its own rows; photos are served
+as real image files from `/photo/<id>` with year-long cache headers instead of being
+embedded as base64 in JSON; and the page polls a tiny `/api/rev` counter every 4 s and
+only redraws the active sheet when data actually changed. Lists page at 100 rows with a
+**Load more** button, and search runs server-side (`?q=`) so a 5,000-message inbox
+stays responsive.
+
+The token is **required** on every request (`X-Lab-Token` header, `labtok` cookie, or
+`?t=`). Without it everything returns 401 and, if you are behind a tunnel, the failed
+attempt shows up in the **Access** sheet with the attacker's IP.
 
 ---
 
 ## 3. Make the panel reachable from "a different network"
 
-Your phone is on mobile data; the panel is on your laptop behind NAT. Four options,
-easiest first.
+Your phone is on mobile data; the panel is on your laptop behind NAT. Five options —
+B is what you want if you own a domain.
 
 ### A. Same Wi-Fi (no tunnel)
 
@@ -71,37 +94,101 @@ hostname -I | awk '{print $1}'          # e.g. 192.168.1.7
 
 In the app set `http://192.168.1.7:8000`. Works only while both are on that network.
 
-### B. Cloudflare quick tunnel — phone on mobile data ✅ recommended
+### B. Your own Cloudflare domain — named tunnel ✅ recommended
 
-No account, no port forwarding, gives you HTTPS.
+Stable URL like `https://lab.yourdomain.com`, HTTPS, no port forwarding, survives
+reboots. Requires a domain whose **nameservers point at Cloudflare** (free plan is
+fine — Cloudflare → Add a site → change the nameservers at your registrar → wait for
+"Active").
+
+Install cloudflared:
 
 ```bash
-# one-time
 curl -L -o cloudflared \
   https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
-chmod +x cloudflared
-
-# terminal 1
-python3 panel.py --token pick-a-long-secret
-
-# terminal 2
-./cloudflared tunnel --url http://127.0.0.1:8000
+chmod +x cloudflared && sudo mv cloudflared /usr/local/bin/
+cloudflared --version
 ```
 
-It prints something like `https://funny-name-1234.trycloudflare.com`. Put **that**
-plus the token in the app. The URL changes every restart of `cloudflared`; the token
-does not.
+Then let the helper do the tunnel, the config and the DNS record:
 
-> Quick tunnels are public URLs — the token is the only thing stopping a stranger who
-> finds it. Use a long one, and stop the tunnel when you are done.
+```bash
+./tools/cloudflare-setup.sh --dry-run lab.yourdomain.com   # see what it will do
+./tools/cloudflare-setup.sh lab.yourdomain.com             # do it
+```
 
-### C. Tailscale — private, stable IP
+Prefer to type it yourself? That is exactly what the script runs:
+
+```bash
+cloudflared tunnel login                       # browser, once
+cloudflared tunnel create lab-panel            # prints the UUID
+cloudflared tunnel route dns lab-panel lab.yourdomain.com
+```
+
+and `~/.cloudflared/config.yml`:
+
+```yaml
+tunnel: <uuid-from-the-create-step>
+credentials-file: /home/YOU/.cloudflared/<uuid>.json
+ingress:
+  - hostname: lab.yourdomain.com
+    service: http://127.0.0.1:8000
+  - service: http_status:404
+```
+
+(`cloudflared/config.yml.example` in this repo is that file with the blanks marked.)
+
+Run it:
+
+```bash
+python3 panel.py --token pick-a-long-secret     # terminal 1 — stays on 127.0.0.1
+cloudflared tunnel run lab-panel                # terminal 2
+```
+
+Keep it after logout:
+
+```bash
+sudo cp ~/.cloudflared/config.yml /etc/cloudflared/config.yml
+sudo cloudflared service install
+sudo systemctl enable --now cloudflared
+```
+
+**Note:** the panel keeps listening on `127.0.0.1` — cloudflared dials it locally, so
+port 8000 is never exposed. That is strictly better than `--host 0.0.0.0`.
+
+Phone app → `Panel URL: https://lab.yourdomain.com`, `Token: pick-a-long-secret`.
+
+Sanity check from anywhere:
+
+```bash
+curl -s https://lab.yourdomain.com/healthz          # {"ok": true, ...}
+curl -s -o /dev/null -w '%{http_code}\n' https://lab.yourdomain.com/api/summary   # 401
+```
+
+> The hostname is public and discoverable. The token is the only gate — use a long
+> one, rotate it by restarting the panel with a new `--token`, and watch the **Access**
+> sheet for 401s from IPs that are not you.
+
+### C. Cloudflare quick tunnel — no domain needed
+
+If you do not own a domain, this gives you a random HTTPS URL in one command:
+
+```bash
+python3 panel.py --token pick-a-long-secret     # terminal 1
+cloudflared tunnel --url http://127.0.0.1:8000  # terminal 2
+```
+
+It prints something like `https://funny-name-1234.trycloudflare.com`. Put that plus
+the token in the app — but the URL **changes every restart**, so you will be editing
+the app settings each time. Fine for a demo, annoying for a lab you run daily.
+
+### D. Tailscale — private, stable IP
 
 Install Tailscale on the laptop and the phone, log both into the same tailnet, then
 use the laptop's `100.x.y.z` address: `http://100.x.y.z:8000`. Phone must be on
 Tailscale, not raw mobile data.
 
-### D. Your own VPS
+### E. Your own VPS
 
 ```bash
 ssh -R 8000:localhost:8000 you@vps       # reverse tunnel, panel stays local
@@ -303,8 +390,10 @@ app/src/main/java/com/lab/ctrl/
   DeviceCollector.kt   build/device facts, no permissions needed
   Config.kt            panel URL + token stored on the device
   Http.kt              POST with token, real error reporting
-panel.py               receiver + dashboard, token auth, photo gallery
-tools/set_gps_exif.py  lab image metadata helper
+panel.py                        receiver + 8-sheet dashboard, token auth
+cloudflared/config.yml.example  named-tunnel config template for your domain
+tools/cloudflare-setup.sh       creates the tunnel + config + DNS record
+tools/set_gps_exif.py           lab image metadata helper (GPS in a JPEG)
 ```
 
 Legal note, once more: your phone, your panel, your network. Keep it that way.
