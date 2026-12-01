@@ -48,11 +48,11 @@ android {
     // an update anywhere, and the APK already carries the panel password by design.
     signingConfigs {
         lab {
-            storeFile file(System.getenv("LAB_KEYSTORE") ?: "lab-release.p12")
+            storeFile file("lab-release.p12")
             storeType "PKCS12"
-            storePassword System.getenv("LAB_KEYSTORE_PASSWORD") ?: "labpanel"
-            keyAlias System.getenv("LAB_KEY_ALIAS") ?: "lab"
-            keyPassword System.getenv("LAB_KEY_PASSWORD") ?: "labpanel"
+            storePassword "labpanel"
+            keyAlias "lab"
+            keyPassword "labpanel"
         }
     }
 
