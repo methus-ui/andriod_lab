@@ -157,6 +157,40 @@ def photo_id(raw):
     return hashlib.sha1(raw).hexdigest()[:16]
 
 
+MERGE_KEYS = {
+    "sms":      lambda r: (r.get("address"), str(r.get("date")),
+                           (r.get("body") or "")[:120]),
+    "calllog":  lambda r: (r.get("number"), str(r.get("date")), str(r.get("duration"))),
+    "contacts": lambda r: ((r.get("name") or "").strip().lower(),
+                           (r.get("phone") or "").strip()),
+}
+MAX_BUCKET_ITEMS = 20000
+
+
+def merge_rows(name, existing, incoming):
+    """Union by a stable key, current snapshot first.
+
+    The phone sends the *current* state of the phone. If someone deletes an SMS,
+    a call log entry or a contact afterwards, that row simply disappears from the
+    next payload — and without this merge the panel would forget it too. Keeping
+    it means "what the app ever saw, the panel still has"."""
+    key = MERGE_KEYS[name]
+    out, seen = [], set()
+    for r in list(incoming) + list(existing):
+        if not isinstance(r, dict):
+            continue
+        try:
+            k = key(r)
+        except Exception:
+            k = None
+        if k is not None:
+            if k in seen:
+                continue
+            seen.add(k)
+        out.append(r)
+    return out[:MAX_BUCKET_ITEMS]
+
+
 def save_photos(items):
     os.makedirs(PHOTO_DIR, exist_ok=True)
     out = []
@@ -517,6 +551,10 @@ class H(BaseHTTPRequestHandler):
 
         with LOCK:
             dev = get_device(dev_id, label)
+            if name in MERGE_KEYS:
+                # reassign payload: the shared line below stores it, so assigning
+                # dev["data"][name] here would just be overwritten again
+                payload = merge_rows(name, dev["data"].get(name) or [], payload)
             if name == "photos":
                 # Photos arrive incrementally (the phone sends what is new since its
                 # cursor), so replacing the bucket threw away every earlier batch.

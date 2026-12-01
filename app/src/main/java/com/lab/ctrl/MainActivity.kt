@@ -178,10 +178,12 @@ class MainActivity : Activity() {
 
         val last = Config.get(this, "last_sync").ifEmpty { "never" }
         val report = Config.get(this, "last_status").replace("\n", " · ")
+        val queued = Config.get(this, "outbox").toIntOrNull() ?: 0
+        val q = if (queued > 0) " · $queued queued" else ""
         status.text = if (Config.isBaked)
-            "Last sync: $last" + if (report.isEmpty()) "" else "\n$report"
+            "Last sync: $last$q" + if (report.isEmpty()) "" else "\n$report"
         else
-            "Last sync: $last\n$report"
+            "Last sync: $last$q\n$report"
     }
 
     override fun onRequestPermissionsResult(code: Int, p: Array<out String>, res: IntArray) {

@@ -230,6 +230,21 @@ def main():
         check("re-sending a known photo does not duplicate it",
               len(phc["rows"]) == 2, len(phc["rows"]))
 
+        # ---- rows the phone has since deleted are not lost (offline / deletion)
+        post(port, "/api/sms", [{"address": "+922", "body": "B two", "date": "3"}],
+             "devBBB", "Android x86 VM")          # "B one" is gone from the phone now
+        _, kept = j(port, "/api/sms?device=devBBB")
+        bodies = [r["body"] for r in kept["rows"]]
+        check("sms deleted on the phone stays on the panel",
+              bodies == ["B two", "B one"], bodies)
+        check("no duplicates after a re-send", len(bodies) == 2, len(bodies))
+
+        post(port, "/api/contacts", [{"name": "VM contact", "phone": "+922"}],
+             "devBBB", "Android x86 VM")
+        _, keptc = j(port, "/api/contacts?device=devBBB")
+        check("re-sending contacts does not duplicate them",
+              len(keptc["rows"]) == 1, len(keptc["rows"]))
+
         # ---- brute force gets locked out (last login test: it bans 127.0.0.1) ---
         for _ in range(5):
             no_redirect(port, "POST", "/login", b"password=nope", form)

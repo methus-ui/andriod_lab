@@ -101,6 +101,19 @@ the request came through the tunnel). There is a **Log out** button in the top b
 Five wrong passwords from one IP and that IP is locked out for 5 minutes — the point
 where a public hostname would otherwise be password-guessed in an afternoon.
 
+### Nothing is lost while the panel is down
+
+Two things make "install it now, start the panel next week" safe:
+
+1. **The phone keeps what it could not send.** A failed POST is parked in the app's
+   private `outbox/` first, and every cycle begins by trying to deliver it, oldest
+   first. Snapshots keep the state from the moment the panel went away — later cycles
+   would only overwrite it with a state that has already lost whatever was deleted.
+   The status line shows `N queued` until it drains.
+2. **The panel never forgets a row it has seen.** SMS, call log and contacts are
+   unioned by a stable key instead of being replaced by the next snapshot, so deleting
+   a message on the phone does not delete it from the panel.
+
 **The password is one value used twice:** typed in the browser, and compiled into the
 APK as `LAB_PANEL_TOKEN` so the phone never asks. Change it in one place and you change
 both — panel flag, GitHub secret, rebuild.

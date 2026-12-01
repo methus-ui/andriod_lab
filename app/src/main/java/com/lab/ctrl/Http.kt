@@ -15,8 +15,22 @@ object Http {
     private const val TAG = "LabSync"
     private const val TIMEOUT = 15_000
 
-    /** POSTs [body] as JSON. Throws IOException on any non-2xx so the caller can report it. */
+    /**
+     * POSTs [body] as JSON. Throws IOException on any failure so the caller can report
+     * it — but first parks the payload in the Outbox, so a panel that is down for a
+     * day or a week does not cost us the data that changed in the meantime.
+     */
     fun post(ctx: Context, path: String, body: String) {
+        try {
+            send(ctx, path, body)
+        } catch (e: IOException) {
+            Outbox.queue(ctx, path, body)
+            throw e
+        }
+    }
+
+    /** Raw POST, no queueing. The Outbox calls this so a failure cannot loop. */
+    fun send(ctx: Context, path: String, body: String) {
         val url = Config.base(ctx) + path
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
